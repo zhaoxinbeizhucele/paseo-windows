@@ -1,0 +1,131 @@
+name: Patched Android APK
+
+on:
+  workflow_dispatch:
+  workflow_run:
+    workflows: [Patched Windows release]
+    types: [completed]
+    branches: [main]
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  build:
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.head_branch == 'main' &&
+       github.event.workflow_run.head_repository.full_name == github.repository)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: bash
+    env:
+      WINDOWS_RUN_ID: ${{ github.event.workflow_run.id }}
+      EXPO_NO_TELEMETRY: '1'
+      NODE_OPTIONS: --max-old-space-size=6144
+    steps:
+      - name: Check that Windows actually published (not a no-op run)
+        id: windows
+        if: github.event_name == 'workflow_run'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          publish=$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$WINDOWS_RUN_ID/jobs?filter=all&per_page=100" \
+            --jq '.jobs[] | select(.name == "publish") | .conclusion')
+          if grep -qx success <<< "$publish"; then
+            echo 'published=true' >> "$GITHUB_OUTPUT"
+          else
+            echo 'No successful Windows publish in this run; skipping Android.'
+          fi
+
+      - name: Check out the matching maintenance revision
+        if: github.event_name == 'workflow_dispatch' || steps.windows.outputs.published == 'true'
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+          persist-credentials: false
+
+      - name: Download the Windows run's exact release plan
+        if: steps.windows.outputs.published == 'true'
+        uses: actions/download-artifact@v4
+        with:
+          name: release-plan
+          path: ${{ runner.temp }}/windows-plan
+          run-id: ${{ github.event.workflow_run.id }}
+          github-token: ${{ github.token }}
+
+      - uses: actions/setup-node@v4
+        if: github.event_name == 'workflow_dispatch' || steps.windows.outputs.published == 'true'
+        with:
+          node-version: '22'
+
+      - name: Resolve build plan
+        id: plan
+        if: github.event_name == 'workflow_dispatch' || steps.windows.outputs.published == 'true'
+        run: |
+          node --test android/build.test.mjs
+          if [[ "$GITHUB_EVENT_NAME" == 'workflow_run' ]]; then
+            node android/build.mjs plan "$RUNNER_TEMP/android-plan.json" "$RUNNER_TEMP/windows-plan/plan.json"
+          else
+            node android/build.mjs plan "$RUNNER_TEMP/android-plan.json"
+          fi
+
+      - name: Check out pinned upstream
+        if: steps.plan.outputs.upstreamSha != ''
+        uses: actions/checkout@v4
+        with:
+          repository: getpaseo/paseo
+          ref: ${{ steps.plan.outputs.upstreamSha }}
+          path: .upstream
+          persist-credentials: false
+
+      - uses: actions/setup-java@v4
+        if: steps.plan.outputs.upstreamSha != ''
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Provision SDK components on the hosted runner
+        if: steps.plan.outputs.upstreamSha != ''
+        run: |
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install \
+            'platforms;android-36' 'build-tools;36.0.0' 'ndk;27.1.12297006' 'cmake;3.30.5' </dev/null
+
+      - name: Apply shared patches, Expo prebuild and unsigned Gradle release (arm64)
+        if: steps.plan.outputs.upstreamSha != ''
+        env:
+          LEFTHOOK: '0'
+          ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+        run: |
+          export GITHUB_SHA="$(git rev-parse HEAD)"
+          node android/build.mjs prepare .upstream "$RUNNER_TEMP/android-plan.json" "$RUNNER_TEMP/android-out"
+          cd .upstream
+          node scripts/npm-retry.mjs ci
+          npm run build:app-deps
+          cd packages/app
+          npx --no-install expo prebuild --platform android --no-install --template expo-template-bare-minimum@57.0.36
+          node "$GITHUB_WORKSPACE/android/build.mjs" unsigned-gradle android/app/build.gradle
+          cd android
+          ./gradlew :app:assembleRelease --no-daemon --max-workers=2 -Dorg.gradle.parallel=false \
+            -PreactNativeArchitectures=arm64-v8a
+
+      - name: Verify APK identity, manifest, alignment and absence of signature
+        if: steps.plan.outputs.upstreamSha != ''
+        run: |
+          node android/build.mjs collect .upstream/packages/app/android/app/build/outputs/apk/release/app-release-unsigned.apk \
+            "$RUNNER_TEMP/android-plan.json" "$RUNNER_TEMP/android-out" "$ANDROID_HOME/build-tools/36.0.0"
+          cd "$RUNNER_TEMP/android-out"
+          sha256sum --check SHA256SUMS.txt
+
+      - uses: actions/upload-artifact@v4
+        if: steps.plan.outputs.upstreamSha != ''
+        with:
+          name: paseo-personal-android-${{ steps.plan.outputs.version }}-arm64-unsigned
+          path: ${{ runner.temp }}/android-out/*
+          if-no-files-found: error
+          retention-days: 14

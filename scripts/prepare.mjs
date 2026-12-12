@@ -1,57 +1,11 @@
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { spawnSync } from 'node:child_process';
-import { createHash } from 'node:crypto';
 import { config, root } from './common.mjs';
+import { prepareSource } from './prepare-source.mjs';
 
 const source = resolve(process.argv[2] ?? '.upstream');
 const plan = JSON.parse(readFileSync(resolve(root, 'plan.json'), 'utf8'));
-function git(args, optional = false) {
-  const result = spawnSync('git', args, { cwd: source, encoding: 'utf8' });
-  if (result.error) throw result.error;
-  if (result.status !== 0 && !optional) throw new Error(result.stderr || `git ${args[0]} failed`);
-  return result;
-}
-if (git(['rev-parse', 'HEAD']).stdout.trim() !== plan.upstreamSha) {
-  throw new Error('Source checkout does not match planned upstream commit');
-}
-if (git(['status', '--porcelain', '--untracked-files=no']).stdout.trim()) {
-  throw new Error('Refusing to prepare a source checkout with existing tracked changes');
-}
-const patches = config.patches.map(patch => {
-  const patchPath = resolve(root, patch.file);
-  const sha256 = createHash('sha256').update(readFileSync(patchPath)).digest('hex');
-  let state;
-  if (git(['apply', '--reverse', '--check', patchPath], true).status === 0) {
-    state = 'already-in-upstream';
-  } else {
-    git(['apply', '--check', patchPath]);
-    git(['apply', patchPath]);
-    state = 'applied';
-  }
-  console.log(`${patch.file}: ${state}`);
-  return { ...patch, sha256, state };
-});
-// The managed daemon and app must report the same personal build version.
-const rootPackagePath = resolve(source, 'package.json');
-const rootPackage = JSON.parse(readFileSync(rootPackagePath, 'utf8'));
-rootPackage.version = plan.version;
-writeFileSync(rootPackagePath, `${JSON.stringify(rootPackage, null, 2)}\n`);
-const sync = spawnSync(process.execPath, ['scripts/sync-workspace-versions.mjs'], { cwd: source, encoding: 'utf8' });
-if (sync.status !== 0) throw new Error(sync.stderr || 'Workspace version sync failed');
-const lockPath = resolve(source, 'package-lock.json');
-const lock = JSON.parse(readFileSync(lockPath, 'utf8'));
-lock.version = plan.version;
-for (const workspace of ['', ...rootPackage.workspaces]) {
-  const pkg = JSON.parse(readFileSync(resolve(source, workspace, 'package.json'), 'utf8'));
-  const locked = lock.packages[workspace];
-  if (!locked) throw new Error(`Missing workspace lock entry: ${workspace}`);
-  locked.version = pkg.version;
-  for (const section of ['dependencies', 'devDependencies', 'peerDependencies', 'optionalDependencies']) {
-    if (pkg[section]) locked[section] = pkg[section];
-  }
-}
-writeFileSync(lockPath, `${JSON.stringify(lock, null, 2)}\n`);
+const { patches, git } = prepareSource(source, plan);
 
 // Expo evaluates native version codes even for a desktop-only web export.
 // Personal desktop patch numbers can exceed native's 999-component limit.
@@ -94,7 +48,9 @@ writeFileSync(resolve(root, 'release/RELEASE-NOTES.md'), [
   '',
   '包含 Windows 盘符链接修复 [#7711](https://github.com/getpaseo/paseo/pull/7711)。',
   '修复输入框按 PgUp/PgDn 时整个左侧栏横向偏移：将标题栏顶部缩放区域固定在容器左边界。',
-  '更新源为本仓库；保留 Paseo 的更新提示和手动安装行为。只构建 Windows x64。',
+  '桌面思考深度改用原生分段滑杆；Codex 的 Max、Ultra 分档显示。',
+  'Pi 的 WS-CRS Speed 由主机原生提供。主机升级后停用独立的 paseo-pi-speed 插件，保留 ws-crs-transport 扩展。',
+  '更新源为本仓库，保留 Paseo 的更新提示和手动安装行为。Windows 安装包为 x64。',
   '',
   '此为个人维护的非官方版本，安装包没有官方代码签名，Windows 可能显示未知发布者提示。',
   '自动验证包括文件链接回归测试、输入框翻页与侧栏位置的浏览器回归、类型检查、构建及 Windows 打包运行检查；真实会话点击和覆盖安装需要人工验收。',
