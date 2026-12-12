@@ -1,13 +1,19 @@
 # Paseo Windows 个人补丁构建
 
-从 [getpaseo/paseo](https://github.com/getpaseo/paseo) 的最新稳定标签取源码，应用固定补丁，构建 Windows x64 安装包。此为个人维护的非官方版本。
+从 [getpaseo/paseo](https://github.com/getpaseo/paseo) 的稳定标签取源码，应用固定补丁，构建 Windows x64 安装包。另有独立包名的 [Android 构建说明](android/README.md)。此为个人维护的非官方版本。
 
 当前补丁：
+
+- 桌面输入框的思考深度入口复用手机原生分段滑杆：拖动预览，松手切换；无序选项保留列表。Codex 的 Max 与 Ultra 分为两档。
+
+- Pi 的 Speed 由 daemon 通过原生选项提供，Agent 配置、草稿和会话共用同一入口。仅限 `ws-crs/` 下的 `gpt-6.3-astra`、`gpt-6.1-terra`（Normal / Fast）及 `gpt-6.2-sol`、`gpt-6.2-astra`（另有 Ultrafast）。沿用配置中的 `service_tier` 和旧会话的分模型选择；按配置新建或委派时携带该选项。会话中切换从下一次请求生效。
 
 - [PR #7711](https://github.com/getpaseo/paseo/pull/7711)：使 Windows 工作区中的 `/E:/...` 文件链接正确解析。
 - 标题栏顶部缩放区域定位修复：避免输入框已有文字时按 PgUp/PgDn 导致整个左侧栏横向偏移。浏览器回归检查空输入、普通文字、长文本及不同窗口宽度。
 
 ## 使用
+
+Pi 档位需要更新运行 Pi 的主机 daemon，不能只换客户端。更新后请停用或卸载独立的 `paseo-pi-speed`，避免重复入口；保留 Pi 的 `ws-crs-transport` 扩展，由它在请求前读取会话记录并写入 `service_tier`（Normal 为 `default`，Fast 为 `priority`，Ultrafast 为 `ultrafast`）。实际档位由上游决定。
 
 从本仓库 [Releases](https://github.com/zhaoxinbeizhucele/paseo-windows/releases/latest) 下载 `Paseo-Setup-*-x64.exe`。保存工作、正常退出 Paseo 后运行安装包。保留原有 Paseo 应用标识和用户数据目录，便于覆盖安装；首次覆盖安装和真实会话点击仍需人工验收。
 
@@ -18,6 +24,7 @@
 ## 同步和发布
 
 - 每天北京时间 09:23 检查最新官方稳定版，GitHub 调度可能延迟；也可手动运行 Actions。
+- 上游 0.21.1 的文件链接代码与旧补丁冲突，当前通过 `config.json` 的 `upstreamPin` 固定在已验证的 0.19.1，并核对提交 SHA。定时运行仍检查新版，但不会跨过固定版本。适配补丁后移除此字段即可恢复自动跟随最新稳定版。
 - 仅在缺少对应个人版本时构建；不会追踪上游 main 或 beta。
 - 每次从稳定标签解析出的固定提交检出干净源码，再应用仓库内的固定补丁。不依赖持续累积的合并分支。
 - 补丁已完整进入上游时自动跳过；补丁冲突、测试、类型检查、构建、打包运行检查或更新元数据验证失败时停止发布。
@@ -30,7 +37,7 @@ GitHub Actions 失败会保留运行记录和诊断文件。定时工作流每 3
 
 ## 本地检查与追溯
 
-`npm test` 检查版本顺序及输入边界，无需安装依赖。`node scripts/plan.mjs` 解析最新稳定版；`.upstream` 中须检出 plan.json 指定的提交，然后运行 `node scripts/prepare.mjs .upstream`。
+`npm test` 检查版本顺序及输入边界，无需安装依赖。`node scripts/plan.mjs` 解析目标稳定版；`.upstream` 中须检出 plan.json 指定的提交，然后运行 `node scripts/prepare.mjs .upstream`。
 
 安装包的 `SHA256SUMS.txt` 可用于校验；`provenance.json` 记录上游提交、补丁哈希和 Actions 运行。`upstream-source.zip` 解压后应用 `applied-changes.patch` 即为修改后的构建源码；上游许可保留在源码归档内。
 

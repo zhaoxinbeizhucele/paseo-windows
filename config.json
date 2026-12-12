@@ -1,7 +1,11 @@
 {
   "upstream": "getpaseo/paseo",
   "repository": "zhaoxinbeizhucele/paseo-windows",
-  "revision": 3,
+  "revision": 7,
+  "upstreamPin": {
+    "tag": "v0.19.1",
+    "sha": "a9a803be528e84971cfd31ea960f9bd9c1ee2c6d"
+  },
   "patches": [
     {
       "file": "patches/7711-windows-drive-links.patch",
@@ -11,6 +15,14 @@
     {
       "file": "patches/titlebar-resizer-horizontal-overflow.patch",
       "description": "Anchor the titlebar top resizer to prevent composer paging from shifting the app horizontally"
+    },
+    {
+      "file": "patches/pi-profile-speed.patch",
+      "description": "Serve native WS-CRS Speed controls for Pi profiles, drafts and sessions; keep per-model transport metadata"
+    },
+    {
+      "file": "patches/native-effort-slider.patch",
+      "description": "Reuse the native thinking slider in the desktop composer and recognize Codex Max and Ultra as separate stops"
     }
   ]
 }

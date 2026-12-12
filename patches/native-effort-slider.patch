@@ -1,0 +1,462 @@
+diff --git a/packages/app/src/components/ui/combobox.tsx b/packages/app/src/components/ui/combobox.tsx
+index d7fea1f..3d12582 100644
+--- a/packages/app/src/components/ui/combobox.tsx
++++ b/packages/app/src/components/ui/combobox.tsx
+@@ -90,6 +90,11 @@ export interface ComboboxProps {
+     active: boolean;
+     onPress: () => void;
+   }) => ReactElement;
++  /** Replaces the desktop option list while keeping the picker's selection and keyboard handling. */
++  renderDesktopOptions?: (input: {
++    activeOption: ComboboxOption | undefined;
++    onSelect: (id: string) => void;
++  }) => ReactNode;
+   onSearchQueryChange?: (query: string) => void;
+   searchable?: boolean;
+   /** The caller answers the search query itself, so the options are shown as given. */
+@@ -1209,6 +1214,7 @@ interface DesktopBodyProps {
+   emptyText: string;
+   handleSelect: (id: string) => void;
+   renderOption: RenderOptionFn | undefined;
++  renderDesktopOptions: ComboboxProps["renderDesktopOptions"];
+   hasChildren: boolean;
+   childrenScrollEnabled: boolean;
+   children: ReactNode;
+@@ -1263,7 +1269,18 @@ function DesktopComboboxOptionsBody(props: {
+   emptyText: string;
+   handleSelect: (id: string) => void;
+   renderOption: RenderOptionFn | undefined;
++  renderDesktopOptions: ComboboxProps["renderDesktopOptions"];
+ }): ReactElement {
++  if (props.renderDesktopOptions) {
++    return (
++      <>
++        {props.renderDesktopOptions({
++          activeOption: props.orderedVisibleOptions[props.activeIndex],
++          onSelect: props.handleSelect,
++        })}
++      </>
++    );
++  }
+   const list = (
+     <OptionsList
+       options={props.orderedVisibleOptions}
+@@ -1366,6 +1383,7 @@ function DesktopComboboxBody(props: DesktopBodyProps): ReactElement | null {
+             </DesktopComboboxChildrenBody>
+           ) : (
+             <DesktopComboboxOptionsBody
++              renderDesktopOptions={props.renderDesktopOptions}
+               header={props.header}
+               stickyHeader={props.stickyHeader}
+               toolbar={props.toolbar}
+@@ -1423,6 +1441,7 @@ export function Combobox({
+   value,
+   onSelect,
+   renderOption,
++  renderDesktopOptions,
+   onSearchQueryChange,
+   searchable = true,
+   remoteSearch,
+@@ -1849,6 +1868,7 @@ export function Combobox({
+       emptyText={resolvedEmptyText}
+       handleSelect={handleSelect}
+       renderOption={renderOption}
++      renderDesktopOptions={renderDesktopOptions}
+       hasChildren={hasChildren}
+       childrenScrollEnabled={desktopChildrenScrollEnabled}
+     >
+diff --git a/packages/app/src/components/ui/stepped-slider.tsx b/packages/app/src/components/ui/stepped-slider.tsx
+index f2db642..baa93f5 100644
+--- a/packages/app/src/components/ui/stepped-slider.tsx
++++ b/packages/app/src/components/ui/stepped-slider.tsx
+@@ -19,11 +19,14 @@ export interface SteppedSliderOption<T extends string> {
+   value: T;
+   label: string;
+   testID?: string;
++  dataSet?: React.ComponentProps<typeof View>["dataSet"];
+ }
+ 
+ interface SteppedSliderProps<T extends string> {
+   options: readonly SteppedSliderOption<T>[];
+   value: T | null;
++  /** An uncommitted stop highlighted by the surrounding control's keyboard navigation. */
++  previewValue?: T;
+   onValueChange: (value: T) => void;
+   /** Fires while scrubbing so a header label can preview the stop before release. */
+   onPreviewChange?: (value: T | null) => void;
+@@ -45,6 +48,7 @@ function triggerSelectionHaptic() {
+ export function SteppedSlider<T extends string>({
+   options,
+   value,
++  previewValue,
+   onValueChange,
+   onPreviewChange,
+   disabled = false,
+@@ -73,7 +77,7 @@ export function SteppedSlider<T extends string>({
+ 
+   const selectedIndex = Math.max(
+     0,
+-    options.findIndex((option) => option.value === value),
++    options.findIndex((option) => option.value === (previewValue ?? value)),
+   );
+   const activeIndex = scrubIndex ?? selectedIndex;
+   const fraction = resolveSliderFraction(activeIndex, options.length);
+@@ -268,6 +272,7 @@ function StopHitTarget<T extends string>({
+       accessibilityState={accessibilityState}
+       aria-selected={selected}
+       style={styles.hitTarget}
++      dataSet={option.dataSet}
+       testID={option.testID}
+     />
+   );
+diff --git a/packages/app/src/composer/agent-controls/composer-control.tsx b/packages/app/src/composer/agent-controls/composer-control.tsx
+index 10781a2..e036581 100644
+--- a/packages/app/src/composer/agent-controls/composer-control.tsx
++++ b/packages/app/src/composer/agent-controls/composer-control.tsx
+@@ -14,8 +14,10 @@ import { Text, View } from "react-native";
+ import { StyleSheet } from "react-native-unistyles";
+ import type { AgentControlIcon } from "@/agent-controls/icons";
+ import type { SheetHeader } from "@/components/adaptive-modal-sheet";
+-import { Combobox, type ComboboxOption } from "@/components/ui/combobox";
++import { Combobox, type ComboboxOption, type ComboboxProps } from "@/components/ui/combobox";
++import { SteppedSlider, type SteppedSliderOption } from "@/components/ui/stepped-slider";
+ import { useIsCompactFormFactor } from "@/constants/layout";
++import { isWeb } from "@/constants/platform";
+ import { FieldTrigger } from "@/screens/new-workspace/form/field-trigger";
+ import { ICON_SIZE } from "@/styles/theme";
+ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+@@ -24,6 +26,7 @@ import { useToast } from "@/contexts/toast-api-context";
+ import { Shortcut } from "@/components/ui/shortcut";
+ import type { ShortcutKey } from "@/utils/format-shortcut";
+ import { toErrorMessage } from "@/utils/error-messages";
++import { isOrderedThinkingRange } from "./sheet-control-layout";
+ 
+ interface ComposerControlBase {
+   id: string;
+@@ -176,6 +179,29 @@ function describeControl(
+ }
+ 
+ type SelectItem = Extract<ComposerControlItem, { type: "select" }>;
++function sliderPopoverProps(
++  select: SelectItem | null,
++  isDesktopToolbar: boolean,
++  disabled: boolean,
++): Partial<ComboboxProps> {
++  if (!isDesktopToolbar || select?.id !== "thinking" || !isOrderedThinkingRange(select.choices)) {
++    return {};
++  }
++  return {
++    desktopMinWidth: 288,
++    desktopLockWidth: true,
++    searchable: false,
++    renderDesktopOptions: ({ activeOption, onSelect }) => (
++      <SliderControl
++        item={select}
++        disabled={disabled}
++        keyboardPreviewValue={activeOption?.id}
++        onSelect={onSelect}
++        testID="agent-thinking-slider"
++      />
++    ),
++  };
++}
+ 
+ /** The list options only a select carries; a toggle's two-choice list has none of them. */
+ function listProps(select: SelectItem | null) {
+@@ -230,6 +256,7 @@ export function ComposerControl({
+   const view = useMemo(() => describeControl(item, surface, t), [item, surface, t]);
+ 
+   const { pending, run } = usePendingRun();
++  const locked = disabled || pending;
+   const handlePress = useCallback(() => {
+     if (item.type === "toggle") run(() => item.onChange(!item.value));
+     else if (item.type === "action") run(item.onPress);
+@@ -238,13 +265,20 @@ export function ComposerControl({
+   const handleOpenPress = useCallback(() => onOpenChange(!open), [onOpenChange, open]);
+   const handleSelect = useCallback(
+     (value: string) => {
++      if (locked) return;
+       if (item.type === "select") run(() => item.onChange(value));
+       else if (item.type === "toggle") run(() => item.onChange(value === "true"));
+     },
+-    [item, run],
++    [item, locked, run],
+   );
+ 
+   const select = item.type === "select" ? item : null;
++  const isCompact = useIsCompactFormFactor();
++  const popoverProps = sliderPopoverProps(
++    select,
++    isWeb && surface === "toolbar" && !isCompact,
++    locked,
++  );
+   const accessibilityLabel = item.accessibilityLabel ?? view.tooltip;
+   const trigger = isField ? (
+     <FieldControlTrigger
+@@ -252,7 +286,7 @@ export function ComposerControl({
+       item={item}
+       view={view}
+       accessibilityLabel={accessibilityLabel}
+-      disabled={disabled || pending}
++      disabled={locked}
+       onPress={view.opensList ? handleOpenPress : handlePress}
+     />
+   ) : (
+@@ -266,7 +300,7 @@ export function ComposerControl({
+       showToolbarLabel={!view.iconOnly}
+       showCaret={select?.showCaret === true && !isSheet}
+       open={view.opensList && open}
+-      disabled={disabled || pending}
++      disabled={locked}
+       onPress={view.opensList ? handleOpenPress : handlePress}
+       accessibilityLabel={accessibilityLabel}
+       testID={item.testID}
+@@ -298,6 +332,7 @@ export function ComposerControl({
+           presentation={isSheet ? "push" : undefined}
+           desktopPlacement={DESKTOP_PLACEMENT[surface]}
+           {...listProps(select)}
++          {...popoverProps}
+           header={isSheet ? sheetHeader : undefined}
+         />
+       ) : null}
+@@ -312,6 +347,65 @@ export function ComposerControlIcon({ item, size }: { item: ComposerControlItem;
+   return <Icon size={size} color={color} />;
+ }
+ 
++export function SliderControl({
++  item,
++  disabled,
++  keyboardPreviewValue,
++  onSelect = item.onChange,
++  testID = item.testID,
++}: {
++  item: SelectItem;
++  disabled: boolean;
++  keyboardPreviewValue?: string;
++  onSelect?: SelectItem["onChange"];
++  testID?: string;
++}) {
++  const { pending, run } = usePendingRun();
++  const [previewValue, setPreviewValue] = useState<string | null>(null);
++  const options = useMemo<SteppedSliderOption<string>[]>(
++    () =>
++      item.choices.map((choice, index) => ({
++        value: choice.value,
++        label: choice.label,
++        testID: testID ? `${testID}-${choice.value}` : undefined,
++        dataSet: { comboboxOptionIndex: index },
++      })),
++    [item.choices, testID],
++  );
++  const handleChange = useCallback((value: string) => run(() => onSelect(value)), [onSelect, run]);
++  const displayedValue = previewValue ?? keyboardPreviewValue ?? item.value;
++  const displayedLabel =
++    item.choices.find((choice) => choice.value === displayedValue)?.label ??
++    item.valueLabel ??
++    item.title;
++
++  return (
++    <View style={styles.sliderCard}>
++      <View style={styles.sliderHeader}>
++        <View style={styles.sliderLeading}>
++          <ComposerControlIcon item={item} size={ICON_SIZE.md} />
++        </View>
++        <Text style={styles.sliderTitle} numberOfLines={1}>
++          {item.title}
++        </Text>
++        <Text style={styles.sliderValue} numberOfLines={1}>
++          {displayedLabel}
++        </Text>
++      </View>
++      <SteppedSlider
++        options={options}
++        value={item.value}
++        previewValue={keyboardPreviewValue}
++        onValueChange={handleChange}
++        onPreviewChange={setPreviewValue}
++        disabled={disabled || pending}
++        accessibilityLabel={item.accessibilityLabel ?? item.title}
++        testID={testID}
++      />
++    </View>
++  );
++}
++
+ /** Where a list opens on desktop; the sheet has its own presentation. */
+ const DESKTOP_PLACEMENT = {
+   toolbar: "top-start",
+@@ -418,6 +512,32 @@ export function ControlTooltipHint({
+ }
+ 
+ const styles = StyleSheet.create((theme) => ({
++  sliderCard: {
++    paddingHorizontal: theme.spacing[4],
++    paddingTop: theme.spacing[3],
++    paddingBottom: theme.spacing[3],
++    gap: theme.spacing[2],
++  },
++  sliderHeader: {
++    flexDirection: "row",
++    alignItems: "center",
++  },
++  sliderLeading: {
++    marginRight: theme.spacing[3],
++    alignItems: "center",
++    justifyContent: "center",
++  },
++  sliderTitle: {
++    flex: 1,
++    minWidth: 0,
++    color: theme.colors.foreground,
++    fontSize: theme.fontSize.base,
++  },
++  sliderValue: {
++    marginLeft: theme.spacing[3],
++    color: theme.colors.foregroundMuted,
++    fontSize: theme.fontSize.base,
++  },
+   tooltipRow: {
+     flexDirection: "row",
+     alignItems: "center",
+diff --git a/packages/app/src/composer/agent-controls/sheet-control-layout.test.ts b/packages/app/src/composer/agent-controls/sheet-control-layout.test.ts
+index a26c9c7..ab12c46 100644
+--- a/packages/app/src/composer/agent-controls/sheet-control-layout.test.ts
++++ b/packages/app/src/composer/agent-controls/sheet-control-layout.test.ts
+@@ -59,6 +59,15 @@ describe("isOrderedThinkingRange", () => {
+     ).toBe(true);
+   });
+ 
++  it("recognizes the six Codex stops through Max and Ultra", () => {
++    const codex = choices("Low", "Medium", "High", "XHigh", "Max", "Ultra");
++    expect(isOrderedThinkingRange(codex)).toBe(true);
++    expect(classifySheetControl(select("thinking", { choices: codex }))).toBe("slider");
++    expect(isOrderedThinkingRange(choices("Low", "Medium", "High", "XHigh", "Ultra", "Max"))).toBe(
++      false,
++    );
++  });
++
+   it("recognizes numeric thinking budgets", () => {
+     expect(isOrderedThinkingRange(choices("Off", "1k", "4k", "16k", "32k"))).toBe(true);
+     expect(isOrderedThinkingRange(choices("0", "1024", "4096", "16384"))).toBe(true);
+diff --git a/packages/app/src/composer/agent-controls/sheet-control-layout.ts b/packages/app/src/composer/agent-controls/sheet-control-layout.ts
+index e26c88a..6c1d8b5 100644
+--- a/packages/app/src/composer/agent-controls/sheet-control-layout.ts
++++ b/packages/app/src/composer/agent-controls/sheet-control-layout.ts
+@@ -38,7 +38,7 @@ const THINKING_LEVEL_RANKS: Readonly<Record<string, number>> = {
+   max: 7,
+   maximum: 7,
+   extreme: 7,
+-  ultra: 7,
++  ultra: 8,
+ };
+ 
+ const NUMERIC_BUDGET_PATTERN = /^(\d+(?:\.\d+)?)(k|m)?$/;
+diff --git a/packages/app/src/composer/agent-controls/sheet-home.tsx b/packages/app/src/composer/agent-controls/sheet-home.tsx
+index b44459d..edfc13b 100644
+--- a/packages/app/src/composer/agent-controls/sheet-home.tsx
++++ b/packages/app/src/composer/agent-controls/sheet-home.tsx
+@@ -1,4 +1,4 @@
+-import { useCallback, useMemo, useState, type ReactElement, type ReactNode } from "react";
++import { useCallback, useMemo, type ReactElement, type ReactNode } from "react";
+ import { useTranslation } from "react-i18next";
+ import { Text, View, type PressableStateCallbackType } from "react-native";
+ import { StyleSheet, withUnistyles } from "react-native-unistyles";
+@@ -19,12 +19,12 @@ import { foregroundIconColorMapping } from "@/components/ui/icon-color";
+ import { PressHighlight } from "@/components/ui/press-highlight";
+ import { ScrollView as SheetScrollView } from "@/components/ui/scroll-view";
+ import { SegmentedControl, type SegmentedControlOption } from "@/components/ui/segmented-control";
+-import { SteppedSlider, type SteppedSliderOption } from "@/components/ui/stepped-slider";
+ import { TOUCH_TARGET } from "@/components/ui/control-geometry";
+ import { isNative } from "@/constants/platform";
+ import { ICON_SIZE } from "@/styles/theme";
+ import {
+   ComposerControlIcon,
++  SliderControl,
+   usePendingRun,
+   type ComposerControlChoice,
+   type ComposerControlItem,
+@@ -219,51 +219,6 @@ function HomeBlock({
+   }
+ }
+ 
+-function SliderControl({ item, disabled }: { item: SelectItem; disabled: boolean }) {
+-  const { pending, run } = usePendingRun();
+-  const [previewValue, setPreviewValue] = useState<string | null>(null);
+-  const options = useMemo<SteppedSliderOption<string>[]>(
+-    () =>
+-      item.choices.map((choice) => ({
+-        value: choice.value,
+-        label: choice.label,
+-        testID: item.testID ? `${item.testID}-${choice.value}` : undefined,
+-      })),
+-    [item.choices, item.testID],
+-  );
+-  const handleChange = useCallback((value: string) => run(() => item.onChange(value)), [item, run]);
+-  const displayedValue = previewValue ?? item.value;
+-  const displayedLabel =
+-    item.choices.find((choice) => choice.value === displayedValue)?.label ??
+-    item.valueLabel ??
+-    item.title;
+-
+-  return (
+-    <View style={styles.sliderCard}>
+-      <View style={styles.sliderHeader}>
+-        <View style={styles.sliderLeading}>
+-          <ComposerControlIcon item={item} size={ICON_SIZE.md} />
+-        </View>
+-        <Text style={styles.sliderTitle} numberOfLines={1}>
+-          {item.title}
+-        </Text>
+-        <Text style={styles.sliderValue} numberOfLines={1}>
+-          {displayedLabel}
+-        </Text>
+-      </View>
+-      <SteppedSlider
+-        options={options}
+-        value={item.value}
+-        onValueChange={handleChange}
+-        onPreviewChange={setPreviewValue}
+-        disabled={disabled || pending}
+-        accessibilityLabel={item.accessibilityLabel ?? item.title}
+-        testID={item.testID}
+-      />
+-    </View>
+-  );
+-}
+-
+ function PillsControl({ item, disabled }: { item: SelectItem; disabled: boolean }) {
+   const { pending, run } = usePendingRun();
+   const options = useMemo<SegmentedControlOption<string>[]>(
+@@ -640,32 +595,6 @@ const styles = StyleSheet.create((theme) => ({
+   pills: {
+     padding: theme.spacing[2],
+   },
+-  sliderCard: {
+-    paddingHorizontal: theme.spacing[4],
+-    paddingTop: theme.spacing[3],
+-    paddingBottom: theme.spacing[3],
+-    gap: theme.spacing[2],
+-  },
+-  sliderHeader: {
+-    flexDirection: "row",
+-    alignItems: "center",
+-  },
+-  sliderLeading: {
+-    marginRight: theme.spacing[3],
+-    alignItems: "center",
+-    justifyContent: "center",
+-  },
+-  sliderTitle: {
+-    flex: 1,
+-    minWidth: 0,
+-    color: theme.colors.foreground,
+-    fontSize: theme.fontSize.base,
+-  },
+-  sliderValue: {
+-    marginLeft: theme.spacing[3],
+-    color: theme.colors.foregroundMuted,
+-    fontSize: theme.fontSize.base,
+-  },
+   radioRow: {
+     minHeight: TOUCH_TARGET,
+     flexDirection: "row",
