@@ -65,6 +65,9 @@ jobs:
         run: node scripts/npm-retry.mjs ci
         env:
           LEFTHOOK: '0'
+      - name: Build protocol exports for file-link tests
+        working-directory: .upstream
+        run: npm run build:protocol
       - name: File-link regression tests
         working-directory: .upstream/packages/app
         run: npx vitest run --project unit src/assistant-file-links/parse.test.ts src/assistant-file-links/path-open.test.ts src/file-explorer/preview-target.test.ts src/workspace/file-open/index.test.ts
