@@ -79,23 +79,17 @@ jobs:
       - name: Typecheck app
         working-directory: .upstream
         run: npm run typecheck --workspace=@getpaseo/app
-      - name: Install browser for sidebar regression
+      - name: Install browser for composer regressions
         working-directory: .upstream
         run: npx playwright install chromium
-      - name: Sidebar composer paging regression
+      - name: Sidebar and Pi composer regressions
         working-directory: .upstream
         shell: pwsh
         env:
           NODE_OPTIONS: --max-old-space-size=6144
         run: |
-          # Cold Metro compilation on Windows runners can exceed the upstream two-minute
-          # bundle request deadline. Keep the app, test assertions and test timeout intact.
-          $warmup = 'packages/app/e2e/support/metro-warmup.mjs'
-          $source = Get-Content -LiteralPath $warmup -Raw
-          $fetch = 'fetch(scriptUrl, { signal: AbortSignal.timeout(120_000) })'
-          if (-not $source.Contains($fetch)) { throw 'Review the Metro warmup deadline for this upstream version' }
-          $source.Replace($fetch, $fetch.Replace('120_000', '300_000')) | Set-Content -LiteralPath $warmup -NoNewline -Encoding utf8
-          npm run test:e2e --workspace=@getpaseo/app -- sidebar-composer-paging.spec.ts
+          Copy-Item ../tests/sidebar-composer-paging.spec.ts packages/app/e2e/browser/
+          npm run test:e2e --workspace=@getpaseo/app -- sidebar-composer-paging.spec.ts thinking-slider.spec.ts pi-profile-speed.spec.ts --workers=1
       - name: Verify and collect release assets
         run: node scripts/collect.mjs .upstream
       - uses: actions/upload-artifact@v4

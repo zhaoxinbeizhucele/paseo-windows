@@ -1,6 +1,6 @@
 diff --git a/packages/app/e2e/browser/pi-profile-speed.spec.ts b/packages/app/e2e/browser/pi-profile-speed.spec.ts
 new file mode 100644
-index 0000000..5d27c93
+index 0000000..ed228b0
 --- /dev/null
 +++ b/packages/app/e2e/browser/pi-profile-speed.spec.ts
 @@ -0,0 +1,85 @@
@@ -79,11 +79,11 @@ index 0000000..5d27c93
 +    await expect(speed).toHaveCount(1);
 +    await expect(speed).toHaveText("Normal");
 +    await speed.click();
-+    await expect(page.getByText("Ultrafast", { exact: true })).toHaveCount(0);
-+    await page.getByRole("button", { name: "Fast", exact: true }).click();
++    await expect(page.getByRole("option")).toHaveText(["Normal", "Fast"]);
++    await page.getByRole("option", { name: "Fast", exact: true }).click();
 +    await expect(speed).toHaveText("Fast");
 +    await speed.click();
-+    await page.getByRole("button", { name: "Normal", exact: true }).click();
++    await page.getByRole("option", { name: "Normal", exact: true }).click();
 +    await expect(speed).toHaveText("Normal");
 +  } finally {
 +    await workspace.cleanup();
@@ -149,21 +149,22 @@ index 40d268c..7f47195 100644
    const model = openWithCatalog({ mode: "create" });
    model.setName("Fast");
 diff --git a/packages/app/src/agent-profiles/internal/profile-form-model.ts b/packages/app/src/agent-profiles/internal/profile-form-model.ts
-index 48a9148..29b2848 100644
+index 48a9148..3d0f237 100644
 --- a/packages/app/src/agent-profiles/internal/profile-form-model.ts
 +++ b/packages/app/src/agent-profiles/internal/profile-form-model.ts
-@@ -836,7 +836,19 @@ export function openAgentProfileForm(snapshot: AgentProfileFormSnapshot): AgentP
+@@ -836,7 +836,20 @@ export function openAgentProfileForm(snapshot: AgentProfileFormSnapshot): AgentP
        resolvedOptions = resolved.options;
        answeredKeys = new Set(resolved.controls.map((control) => control.key));
        drawnKeys = new Set([...drawnKeys, ...answeredKeys]);
 -      publish((current) => current);
 +      publish((current) => {
-+        // A model change can narrow Speed without removing the control.
-+        if (current.provider !== "pi") return current;
++        // Pi can keep the Speed control but drop a tier when the model changes.
 +        const tier = current.optionEdits.service_tier ?? current.options.service_tier;
-+        if (tier === undefined) return current;
-+        const speed = resolved.controls.find((control) => control.key === "service_tier");
-+        if (speed?.type === "select" && speed.choices.some(({ value }) => value === tier)) {
++        if (
++          current.provider !== "pi" ||
++          tier === undefined ||
++          tier === resolved.options.service_tier
++        ) {
 +          return current;
 +        }
 +        const { service_tier: _stored, ...options } = current.options;
@@ -174,10 +175,10 @@ index 48a9148..29b2848 100644
      applyControlsUnavailable: (requestKey) => {
        if (requestKey !== state.controlsRequestKey) {
 diff --git a/packages/server/src/server/agent/agent-manager.ts b/packages/server/src/server/agent/agent-manager.ts
-index dbed090..2a6915b 100644
+index f318cd9..2f53ccf 100644
 --- a/packages/server/src/server/agent/agent-manager.ts
 +++ b/packages/server/src/server/agent/agent-manager.ts
-@@ -77,6 +77,7 @@ import {
+@@ -80,6 +80,7 @@ import {
  import { buildArchivedAgentRecord, type ArchivedStoredAgentRecord } from "./agent-archive.js";
  import type { JsonValue, ProviderOptions, UploadedImage } from "@getpaseo/protocol/agent-types";
  import { toStoredAgentRecord } from "./agent-projections.js";
@@ -185,12 +186,12 @@ index dbed090..2a6915b 100644
  import { sanitizeAgentMetrics, withModelMetric } from "./agent-metrics.js";
  import {
    applyProviderOptionsPatch,
-@@ -934,6 +935,19 @@ function createAbortError(signal: AbortSignal | undefined, fallbackMessage: stri
+@@ -1004,6 +1005,19 @@ function createAbortError(signal: AbortSignal | undefined, fallbackMessage: stri
    return Object.assign(new Error(message), { name: "AbortError" });
  }
  
 +function switchTargetMetadata(config: AgentSessionConfig, metadata: AgentMetadata): AgentMetadata {
-+  // A provider-switch profile is a new choice, not a resume of the last Pi model.
++  // A target profile's explicit tier supersedes any earlier visit to this Pi model.
 +  if (
 +    config.provider !== "pi" ||
 +    !config.model ||
@@ -205,34 +206,31 @@ index dbed090..2a6915b 100644
  /** The user labels and plugin metadata an agent carries; both default to empty. */
  function agentEntityData(source?: { labels?: Record<string, string>; metadata?: AgentMetadata }) {
    return { labels: source?.labels ?? {}, metadata: source?.metadata ?? {} };
-@@ -2154,7 +2168,7 @@ export class AgentManager {
-     const launchContext = await this.buildLaunchContext(
-       resolvedAgentId,
-       client,
--      storedConfig.cwd,
-+      storedConfig,
-       paseoToolPolicy,
-       options?.env,
-       {
-@@ -2282,7 +2296,7 @@ export class AgentManager {
-     const launchContext = await this.buildLaunchContext(
-       resolvedAgentId,
-       client,
--      storedConfig.cwd,
-+      storedConfig,
-       paseoToolPolicy,
-       launchEnv,
-       {
-@@ -2374,7 +2388,7 @@ export class AgentManager {
-     const launchContext = await this.buildLaunchContext(
-       resolvedAgentId,
-       client,
--      storedConfig.cwd,
-+      storedConfig,
-       paseoToolPolicy,
-       undefined,
-       {
-@@ -2852,6 +2866,7 @@ export class AgentManager {
+@@ -2484,6 +2498,7 @@ export class AgentManager {
+         background: options.background,
+         labels: options.labels ?? {},
+         metadata: options.metadata ?? {},
++        model: storedConfig.model,
+         providerOptions: storedConfig.providerOptions,
+         approveProjectResources: options.approveProjectResources === true,
+         internal: storedConfig.internal === true,
+@@ -2610,6 +2625,7 @@ export class AgentManager {
+         title: record?.title ?? mergedConfig.title ?? null,
+         background: options?.background,
+         ...agentEntityData(record ?? options),
++        model: storedConfig.model,
+         providerOptions: storedConfig.providerOptions,
+         approveProjectResources: options?.approveProjectResources === true,
+         internal: (record ?? options)?.internal,
+@@ -2703,6 +2719,7 @@ export class AgentManager {
+         purpose: "interactive",
+         workspaceId: input.workspaceId,
+         labels: input.labels ?? {},
++        model: storedConfig.model,
+         providerOptions: storedConfig.providerOptions,
+         approveProjectResources: true,
+       },
+@@ -3177,6 +3194,7 @@ export class AgentManager {
        { env: source.launchEnv },
      );
  
@@ -240,25 +238,17 @@ index dbed090..2a6915b 100644
      let targetSession: AgentSession | undefined;
      let intent: TimelineProviderSwitchIntent | null = null;
      let closedExisting = false;
-@@ -2864,7 +2879,7 @@ export class AgentManager {
-       const launchContext = await this.buildLaunchContext(
-         agentId,
-         targetClient,
--        storedConfig.cwd,
-+        storedConfig,
-         paseoToolPolicy,
-         source.launchEnv,
-         {
-@@ -2874,7 +2889,7 @@ export class AgentManager {
+@@ -3199,7 +3217,8 @@ export class AgentManager {
            title: source.persistedTitle,
            background: source.background,
            labels: source.labels,
 -          metadata: source.metadata,
 +          metadata: targetMetadata,
++          model: storedConfig.model,
+           providerOptions: storedConfig.providerOptions,
            approveProjectResources: true,
            internal: source.internal,
-         },
-@@ -2950,7 +2965,7 @@ export class AgentManager {
+@@ -3276,7 +3295,7 @@ export class AgentManager {
        const switchedAgent = await this.registerSession(targetSession, storedConfig, agentId, {
          launchedOptions,
          labels: source.labels,
@@ -267,28 +257,29 @@ index dbed090..2a6915b 100644
          workspaceId: source.workspaceId,
          owner: source.owner,
          background: source.background,
-@@ -3082,7 +3097,7 @@ export class AgentManager {
-     const launchContext = await this.buildLaunchContext(
-       agentId,
-       client,
--      storedConfig.cwd,
-+      storedConfig,
-       paseoToolPolicy,
-       existing.launchEnv,
-       {
-@@ -3826,7 +3841,7 @@ export class AgentManager {
+@@ -3429,6 +3448,7 @@ export class AgentManager {
+         background: existing.background,
+         labels: existing.labels,
+         metadata: existing.metadata,
++        model: storedConfig.model,
+         providerOptions: storedConfig.providerOptions,
+         approveProjectResources: !existing.internal,
+         internal: existing.internal === true,
+@@ -4171,8 +4191,7 @@ export class AgentManager {
+             agent.runtimeInfo = { ...agent.runtimeInfo, model: effectiveModelId };
            }
            this.refreshSessionPersistence(agent);
-           this.touchUpdatedAt(agent);
+-          this.touchUpdatedAt(agent);
 -          this.emitState(agent);
 +          await this.publishOptionChange(agent, "model");
          },
          options,
        ),
-@@ -3929,13 +3944,42 @@ export class AgentManager {
+@@ -4274,14 +4293,45 @@ export class AgentManager {
+           }
            this.storeOptionsPatch({ agent, patch: { ...patch, ...ended } });
            this.updateEffectiveOptions({ agent, sent, reported: ended });
-           this.touchUpdatedAt(agent);
+-          this.touchUpdatedAt(agent);
 -          this.emitState(agent);
 +          await this.publishOptionChange(agent, "apply");
          },
@@ -298,12 +289,13 @@ index dbed090..2a6915b 100644
    }
  
 +  private async publishOptionChange(agent: ManagedAgent, source: "model" | "apply"): Promise<void> {
++    this.touchUpdatedAt(agent);
 +    if (agent.provider !== "pi") {
 +      this.emitState(agent);
 +      return;
 +    }
 +    this.syncPiSpeed(agent, source);
-+    // WS-CRS reads this file on the next request. Do not acknowledge before the atomic write.
++    // WS-CRS reads the record on the next request. Acknowledge only after the atomic write.
 +    await this.persistSnapshot(agent);
 +    this.emitState(agent, { persist: false });
 +  }
@@ -314,6 +306,7 @@ index dbed090..2a6915b 100644
 +    const { options, controls } = piSpeedControls({
 +      model,
 +      metadata: source === "apply" ? undefined : agent.metadata,
++      // Never carry the previous model's tier into a new model.
 +      options:
 +        source === "model" ? this.effectiveOptionsFor("pi", undefined) : agent.effectiveOptions,
 +    });
@@ -322,14 +315,15 @@ index dbed090..2a6915b 100644
 +    this.storeOptionsPatch({ agent, patch });
 +    this.updateEffectiveOptions({ agent, sent: patch, reported: {} });
 +    agent.controls = controls;
-+    if (model && typeof tier === "string")
++    if (model && typeof tier === "string") {
 +      agent.metadata = { ...agent.metadata, [piSpeedKey(model)]: tier };
++    }
 +  }
 +
    /** The config as the opened session left it: its own difference from the options it was given. */
    private withOpenedOptions(input: {
      config: AgentSessionConfig;
-@@ -4054,6 +4098,7 @@ export class AgentManager {
+@@ -4400,6 +4450,7 @@ export class AgentManager {
        const liveAgent = this.agents.get(agentId);
        if (liveAgent) {
          liveAgent.metadata = applyRecordPatch<JsonValue>(liveAgent.metadata, patch);
@@ -337,7 +331,7 @@ index dbed090..2a6915b 100644
          this.touchUpdatedAt(liveAgent);
          await this.persistSnapshot(liveAgent);
          this.emitState(liveAgent, { persist: false });
-@@ -6254,6 +6299,7 @@ export class AgentManager {
+@@ -6930,6 +6981,7 @@ export class AgentManager {
        this.previousStatuses.set(resolvedAgentId, managed.lifecycle);
        await this.applyInitialRegisterTimeline(managed, session, timelineInit);
        await this.refreshRuntimeInfo(managed, { emit: false });
@@ -345,51 +339,49 @@ index dbed090..2a6915b 100644
        this.assertAgentRegistrationActive(managed);
        await this.persistSnapshot(
          managed,
-@@ -8179,7 +8225,7 @@ export class AgentManager {
-   private async buildLaunchContext(
-     agentId: string,
-     client: AgentClient,
--    cwd: string,
-+    config: AgentSessionConfig,
-     paseoToolPolicy: ProviderPaseoToolsPolicy | undefined,
-     env?: Record<string, string>,
-     opening?: {
-@@ -8194,6 +8240,7 @@ export class AgentManager {
+@@ -9067,6 +9119,7 @@ export class AgentManager {
+       background?: boolean;
+       labels?: Record<string, string>;
+       metadata?: AgentMetadata;
++      model?: string;
+       providerOptions?: ProviderOptions;
+       approveProjectResources?: boolean;
        internal?: boolean;
-     },
-   ): Promise<AgentLaunchContext> {
-+    const { cwd } = config;
-     let appendSystemPrompt: string[] | undefined;
-     let mcpServers: AgentSessionConfig["mcpServers"];
-     let mcpServerOwners: Record<string, string> | undefined;
-@@ -8224,6 +8271,27 @@ export class AgentManager {
-       // launchAgent discards this open when the wrap is refused, so a running session keeps its tools.
-       if (wrap) await requireLaunchWrap(client);
-     }
-+    if (
-+      client.provider === "pi" &&
-+      this.registry &&
-+      opening?.purpose === "interactive" &&
-+      !opening.internal
-+    ) {
-+      const metadata = { ...opening.metadata };
-+      const model = config.model;
-+      const { options } = piSpeedControls({
-+        model,
-+        metadata,
-+        options: this.launchOptionsFor({ client, own: config.providerOptions }),
-+      });
-+      if (model && typeof options.service_tier === "string")
-+        metadata[piSpeedKey(model)] = options.service_tier;
-+      env = {
-+        ...env,
-+        PI_PASEO_SPEED_RECORD: this.registry.buildRecordPath({ id: agentId, cwd }),
-+        PI_PASEO_SPEED_INITIAL: piSpeedInitial(metadata),
-+      };
-+    }
-     const context: AgentLaunchContext = {
-       agentId,
-       wrap,
+@@ -9125,6 +9178,9 @@ export class AgentManager {
+       env: {
+         ...env,
+         ...agentIdentityEnv({ agentId, cwd, opening }),
++        ...(client.provider === "pi" && toolSupport.isInteractive
++          ? this.piSpeedEnv({ agentId, cwd, opening, options: effectiveOptions })
++          : {}),
+       },
+     };
+     await this.attachLaunchPaseoTools({ context, agentId, paseoToolPolicy, toolSupport });
+@@ -9132,6 +9188,24 @@ export class AgentManager {
+     return context;
+   }
+ 
++  private piSpeedEnv(input: {
++    agentId: string;
++    cwd: string;
++    opening?: { model?: string; metadata?: AgentMetadata; internal?: boolean };
++    options: ProviderOptions;
++  }): Record<string, string> {
++    const { agentId, cwd, opening, options } = input;
++    if (!this.registry || opening?.internal) return {};
++    return {
++      PI_PASEO_SPEED_RECORD: this.registry.buildRecordPath({ id: agentId, cwd }),
++      PI_PASEO_SPEED_INITIAL: piSpeedInitial({
++        model: opening?.model,
++        metadata: opening?.metadata,
++        options,
++      }),
++    };
++  }
++
+   private async attachProjectResourceApproval(
+     context: AgentLaunchContext,
+     cwd: string,
 diff --git a/packages/server/src/server/agent/agent-projections.test.ts b/packages/server/src/server/agent/agent-projections.test.ts
 index 0b708ea..130c788 100644
 --- a/packages/server/src/server/agent/agent-projections.test.ts
@@ -418,7 +410,7 @@ index 0b708ea..130c788 100644
      const controls: AgentOptionControl[] = [
        {
 diff --git a/packages/server/src/server/agent/agent-projections.ts b/packages/server/src/server/agent/agent-projections.ts
-index 74618d5..944f7ca 100644
+index 74427fd..59e315d 100644
 --- a/packages/server/src/server/agent/agent-projections.ts
 +++ b/packages/server/src/server/agent/agent-projections.ts
 @@ -21,6 +21,7 @@ import type {
@@ -429,7 +421,7 @@ index 74618d5..944f7ca 100644
  import { featuresFromControls } from "@getpaseo/protocol/option-controls";
  import type { JsonValue } from "../json-utils.js";
  import {
-@@ -251,10 +252,20 @@ function buildStoredOptionControls(
+@@ -262,10 +263,20 @@ function buildStoredOptionControls(
    record: StoredAgentRecord,
    effectiveOptionsFor: EffectiveOptionsResolver,
  ): Pick<AgentSnapshotPayload, "features" | "options" | "controls"> {
@@ -454,10 +446,10 @@ index 74618d5..944f7ca 100644
      // COMPAT(featureValues): added in v0.15.0, remove after 2027-05-01.
      features: featuresFromControls({ controls, options }),
 diff --git a/packages/server/src/server/agent/agent-storage.ts b/packages/server/src/server/agent/agent-storage.ts
-index effbe60..f93b902 100644
+index a73f745..69937c3 100644
 --- a/packages/server/src/server/agent/agent-storage.ts
 +++ b/packages/server/src/server/agent/agent-storage.ts
-@@ -611,7 +611,7 @@ export class AgentStorage {
+@@ -628,7 +628,7 @@ export class AgentStorage {
      }
    }
  
@@ -467,10 +459,10 @@ index effbe60..f93b902 100644
      return path.join(this.baseDir, projectDir, `${record.id}.json`);
    }
 diff --git a/packages/server/src/server/agent/provider-registry.ts b/packages/server/src/server/agent/provider-registry.ts
-index f7574a0..3f7b34f 100644
+index 51d557f..202825e 100644
 --- a/packages/server/src/server/agent/provider-registry.ts
 +++ b/packages/server/src/server/agent/provider-registry.ts
-@@ -628,7 +628,7 @@ function wrapClientProvider(
+@@ -602,7 +602,7 @@ function wrapClientProvider(
        ? async (config) =>
            await listControls({
              ...config,
@@ -480,65 +472,70 @@ index f7574a0..3f7b34f 100644
            })
        : undefined,
 diff --git a/packages/server/src/server/agent/providers/pi/agent.test.ts b/packages/server/src/server/agent/providers/pi/agent.test.ts
-index bca3f53..70767f2 100644
+index 8d07110..9306c8e 100644
 --- a/packages/server/src/server/agent/providers/pi/agent.test.ts
 +++ b/packages/server/src/server/agent/providers/pi/agent.test.ts
-@@ -211,6 +211,53 @@ async function createSession(
-   return { pi, session, events };
- }
+@@ -3889,14 +3889,54 @@ describe("PiRpcAgentClient", () => {
+     },
+   );
  
-+test.each([
-+  ["ws-crs/gpt-6.3-astra", false],
-+  ["ws-crs/gpt-6.1-terra", false],
-+  ["ws-crs/gpt-6.2-sol", true],
-+  ["ws-crs/gpt-6.2-astra", true],
-+] as const)("offers a single native Speed control for %s", async (model, ultra) => {
-+  const client = createClient();
-+  const list = (tier: string) =>
-+    client.listControls(
-+      createConfig({
-+        model,
-+        providerOptions: { service_tier: tier, rpcTimeoutMs: 5000 },
+-  test("lists no draft controls without starting a Pi session", async () => {
++  test.each([
++    ["ws-crs/gpt-6.3-astra", false],
++    ["ws-crs/gpt-6.1-terra", false],
++    ["ws-crs/gpt-6.2-sol", true],
++    ["ws-crs/gpt-6.2-astra", true],
++  ] as const)("offers a single native Speed control for %s", async (model, ultra) => {
+     const pi = new FakePi();
+     const client = createClient(pi);
++    const list = (tier: string) =>
++      client.listControls(
++        createConfig({
++          model,
++          providerOptions: { service_tier: tier, rpcTimeoutMs: 5000 },
++        }),
++      );
++    const draft = await list("ultrafast");
++    expect(draft.controls).toEqual([
++      expect.objectContaining({
++        key: "service_tier",
++        label: "Speed",
++        type: "select",
++        defaultValue: "default",
++        choices: [
++          { label: "Normal", value: "default" },
++          { label: "Fast", value: "priority" },
++          ...(ultra ? [{ label: "Ultrafast", value: "ultrafast" }] : []),
++        ],
 +      }),
-+    );
-+  const draft = await list("ultrafast");
-+  expect(draft.controls).toEqual([
-+    expect.objectContaining({
-+      key: "service_tier",
-+      label: "Speed",
-+      type: "select",
-+      defaultValue: "default",
-+      choices: [
-+        { label: "Normal", value: "default" },
-+        { label: "Fast", value: "priority" },
-+        ...(ultra ? [{ label: "Ultrafast", value: "ultrafast" }] : []),
-+      ],
-+    }),
-+  ]);
-+  expect(draft.options).toEqual({
-+    rpcTimeoutMs: 5000,
-+    service_tier: ultra ? "ultrafast" : "default",
++    ]);
++    expect(draft.options).toEqual({
++      rpcTimeoutMs: 5000,
++      service_tier: ultra ? "ultrafast" : "default",
++    });
++    expect((await list("priority")).options.service_tier).toBe("priority");
++    expect(pi.recordedLaunches).toHaveLength(0);
 +  });
-+  expect((await list("priority")).options.service_tier).toBe("priority");
-+});
-+
-+test("Pi hides Speed for other models and incomplete drafts", async () => {
-+  for (const model of ["other/gpt-6.3-astra", "ws-crs/gpt-6.3-other", undefined]) {
-+    const draft = await createClient().listControls(
-+      createConfig({
-+        model,
-+        providerOptions: { service_tier: "priority", rpcTimeoutMs: 5000 },
-+      }),
-+    );
-+    expect(draft).toEqual({ controls: [], options: { rpcTimeoutMs: 5000 } });
-+  }
-+});
-+
- test("forwards launch-context env to the Pi process launch", async () => {
-   const pi = new FakePi();
-   const client = createClient(pi);
+ 
++  test.each([
++    { model: "other/gpt-6.3-astra" },
++    { model: "ws-crs/gpt-6.3-other" },
++    { model: "ws-crs/gpt-6.3-astra", provider: "derived-pi" },
++    {},
++  ])("omits Speed without launching Pi for %j", async (config) => {
++    const pi = new FakePi();
++    const providerOptions = { service_tier: "priority", rpcTimeoutMs: 5000 };
+     await expect(
+-      client.listControls(createConfig({ model: "openrouter/test/model" })),
+-    ).resolves.toEqual({ controls: [], options: {} });
+-
++      createClient(pi).listControls(createConfig({ ...config, providerOptions })),
++    ).resolves.toEqual({ controls: [], options: { rpcTimeoutMs: 5000 } });
+     expect(pi.recordedLaunches).toHaveLength(0);
+   });
+ 
 diff --git a/packages/server/src/server/agent/providers/pi/agent.ts b/packages/server/src/server/agent/providers/pi/agent.ts
-index f368604..b3cab6e 100644
+index 9192c9b..a8b6f35 100644
 --- a/packages/server/src/server/agent/providers/pi/agent.ts
 +++ b/packages/server/src/server/agent/providers/pi/agent.ts
 @@ -10,6 +10,9 @@ import { basename, join, resolve as resolvePath } from "node:path";
@@ -559,7 +556,7 @@ index f368604..b3cab6e 100644
      sessionDir: z.string().min(1).optional(),
      rpcTimeoutMs: z.number().int().positive().default(DEFAULT_PI_RPC_TIMEOUT_MS),
      extensionTimeoutMs: z.number().int().positive().default(DEFAULT_PI_EXTENSION_RESULT_TIMEOUT_MS),
-@@ -281,6 +285,7 @@ interface PiRpcAgentSessionOptions {
+@@ -282,6 +286,7 @@ interface PiRpcAgentSessionOptions {
    runtimeSession: PiRuntimeSession;
    config: AgentSessionConfig;
    initialState: PiSessionState;
@@ -567,7 +564,7 @@ index f368604..b3cab6e 100644
    capabilities: AgentCapabilityFlags;
    currentModeId?: string | null;
    persistedSessionFile?: string;
-@@ -1255,6 +1260,7 @@ export class PiRpcAgentSession implements AgentSession {
+@@ -1256,6 +1261,7 @@ export class PiRpcAgentSession implements AgentSession {
      this.runtimeSession = options.runtimeSession;
      this.config = options.config;
      this.state = options.initialState;
@@ -575,12 +572,18 @@ index f368604..b3cab6e 100644
      this.config.thinkingOptionId = this.state.thinkingLevel;
      this.capabilities = options.capabilities;
      this.provider = PI_PROVIDER;
-@@ -1292,6 +1298,29 @@ export class PiRpcAgentSession implements AgentSession {
+@@ -1298,6 +1304,7 @@ export class PiRpcAgentSession implements AgentSession {
  
    private readonly runtimeSession: PiRuntimeSession;
    private readonly config: AgentSessionConfig;
 +  private readonly speedEnabled: boolean;
-+
+   private readonly persistedSessionFile?: string;
+   private readonly cleanup?: () => void;
+   private readonly closeAfterHistory: boolean;
+@@ -1307,6 +1314,28 @@ export class PiRpcAgentSession implements AgentSession {
+     return this.state.sessionId;
+   }
+ 
 +  get controls() {
 +    const speed = this.speedEnabled && piSpeedControl(modelToId(this.state.model));
 +    return speed ? [speed] : [];
@@ -602,10 +605,11 @@ index f368604..b3cab6e 100644
 +    // The manager persists the accepted option and WS-CRS metadata together.
 +    return patch.service_tier === null ? { service_tier: "default" } : {};
 +  }
-   private readonly persistedSessionFile?: string;
-   private readonly cleanup?: () => void;
-   private readonly closeAfterHistory: boolean;
-@@ -2836,6 +2865,7 @@ export class PiRpcAgentClient implements AgentClient {
++
+   async run(prompt: AgentPromptInput, options?: AgentRunOptions): Promise<AgentRunResult> {
+     return runProviderTurn({
+       prompt,
+@@ -2850,6 +2879,7 @@ export class PiRpcAgentClient implements AgentClient {
          runtimeSession,
          config,
          initialState: await runtimeSession.getState(),
@@ -613,7 +617,7 @@ index f368604..b3cab6e 100644
          capabilities: capabilitiesForSession(mcp !== null),
          cleanup: combineCleanup([mcpConfigFile?.cleanup, paseoExtension?.cleanup]),
          extensionTimeoutMs: providerOptions.extensionTimeoutMs,
-@@ -2917,6 +2947,7 @@ export class PiRpcAgentClient implements AgentClient {
+@@ -2931,6 +2961,7 @@ export class PiRpcAgentClient implements AgentClient {
            model: modelToId(initialState.model) ?? resumeConfig.config.model,
          },
          initialState,
@@ -621,23 +625,24 @@ index f368604..b3cab6e 100644
          capabilities: capabilitiesForSession(mcp !== null),
          persistedSessionFile: sessionCopy ? sessionFile : undefined,
          cleanup: cleanupTempFiles,
-@@ -3010,7 +3041,9 @@ export class PiRpcAgentClient implements AgentClient {
+@@ -3024,7 +3055,10 @@ export class PiRpcAgentClient implements AgentClient {
    }
  
    async listControls(config: AgentSessionConfig): Promise<AgentDraftControls> {
 -    return { controls: [], options: config.providerOptions ?? {} };
-+    if (config.provider !== PI_PROVIDER)
-+      return { controls: [], options: config.providerOptions ?? {} };
-+    return piSpeedControls({ model: config.model, options: config.providerOptions });
++    return piSpeedControls({
++      model: config.provider === PI_PROVIDER ? config.model : undefined,
++      options: config.providerOptions,
++    });
    }
  
    async listImportableSessions(
 diff --git a/packages/server/src/server/agent/providers/pi/service-tier.ts b/packages/server/src/server/agent/providers/pi/service-tier.ts
 new file mode 100644
-index 0000000..b029daa
+index 0000000..1c65bd3
 --- /dev/null
 +++ b/packages/server/src/server/agent/providers/pi/service-tier.ts
-@@ -0,0 +1,60 @@
+@@ -0,0 +1,63 @@
 +import type { AgentOptionSelectControl, ProviderOptions } from "@getpaseo/protocol/agent-types";
 +import type { AgentDraftControls, AgentMetadata } from "../../agent-sdk-types.js";
 +
@@ -673,11 +678,13 @@ index 0000000..b029daa
 +  return `paseo-pi-speed.${model}`;
 +}
 +
-+export function piSpeedControls(input: {
++interface PiSpeedInput {
 +  model?: string | null;
 +  options?: ProviderOptions;
 +  metadata?: AgentMetadata;
-+}): AgentDraftControls {
++}
++
++export function piSpeedControls(input: PiSpeedInput): AgentDraftControls {
 +  const { model, metadata } = input;
 +  const { service_tier, ...rest } = input.options ?? {};
 +  const control = piSpeedControl(model);
@@ -687,23 +694,24 @@ index 0000000..b029daa
 +  return { controls: [control], options: { ...rest, service_tier: tier } };
 +}
 +
-+// WS-CRS reads the agent record before every request. Only the first request can
-+// need the launch fallback; never pass unrelated agent metadata through the env.
-+export function piSpeedInitial(metadata: AgentMetadata): string {
++// Before the first record write, expose only valid speed entries to WS-CRS.
++export function piSpeedInitial(input: PiSpeedInput): string {
 +  const initial: Record<string, string> = {};
++  const { options } = piSpeedControls(input);
 +  for (const [model, choices] of speeds) {
 +    const key = piSpeedKey(model);
-+    const choice = choices.find(({ value }) => value === metadata[key]);
++    const tier = input.model === model ? options.service_tier : input.metadata?.[key];
++    const choice = choices.find(({ value }) => value === tier);
 +    if (choice) initial[key] = choice.value;
 +  }
 +  return JSON.stringify(initial);
 +}
 diff --git a/packages/server/src/server/agent/providers/pi/speed.e2e.test.ts b/packages/server/src/server/agent/providers/pi/speed.e2e.test.ts
 new file mode 100644
-index 0000000..1704c27
+index 0000000..a5c3e4d
 --- /dev/null
 +++ b/packages/server/src/server/agent/providers/pi/speed.e2e.test.ts
-@@ -0,0 +1,131 @@
+@@ -0,0 +1,134 @@
 +import { readFile } from "node:fs/promises";
 +import { join } from "node:path";
 +import pino from "pino";
@@ -730,7 +738,6 @@ index 0000000..1704c27
 +    }
 +  })();
 +  const daemon = await createTestPaseoDaemon({
-+    daemonVersion: "0.19.1",
 +    pluginsEnabled: false,
 +    mcpEnabled: false,
 +    agentClients: {
@@ -743,7 +750,6 @@ index 0000000..1704c27
 +  });
 +  const client = new DaemonClient({
 +    url: `ws://127.0.0.1:${daemon.port}/ws`,
-+    appVersion: "0.19.1",
 +  });
 +  try {
 +    await client.connect();
@@ -796,6 +802,11 @@ index 0000000..1704c27
 +    await expectTier("default");
 +    pi.latestSession().setModelResult = sol;
 +    await client.setAgentModel(id, "ws-crs/gpt-6.2-sol");
++    await expectTier("ultrafast");
++    pi.latestSession().setModelResult = { ...sol, id: "gpt-6.2-astra" };
++    await client.setAgentModel(id, "ws-crs/gpt-6.2-astra");
++    await expectTier("default");
++    await client.setAgentOptions(id, { service_tier: "ultrafast" });
 +    await expectTier("ultrafast");
 +    pi.latestSession().setModelResult = { ...sol, provider: "other" };
 +    await client.setAgentModel(id, "other/gpt-6.2-sol");

@@ -46,8 +46,6 @@ writeFileSync(resolve(root, 'release/RELEASE-NOTES.md'), [
   '',
   `上游：[${plan.upstreamTag}](${plan.upstreamRelease})，源码提交 \`${plan.upstreamSha}\`。`,
   '',
-  '包含 Windows 盘符链接修复 [#7711](https://github.com/getpaseo/paseo/pull/7711)。',
-  '修复输入框按 PgUp/PgDn 时整个左侧栏横向偏移：将标题栏顶部缩放区域固定在容器左边界。',
   '桌面思考深度改用原生分段滑杆；Codex 的 Max、Ultra 分档显示。',
   'Pi 的 WS-CRS Speed 由主机原生提供。主机升级后停用独立的 paseo-pi-speed 插件，保留 ws-crs-transport 扩展。',
   '更新源为本仓库，保留 Paseo 的更新提示和手动安装行为。Windows 安装包为 x64。',
