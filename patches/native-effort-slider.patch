@@ -1,9 +1,9 @@
 diff --git a/packages/app/e2e/browser/thinking-slider.spec.ts b/packages/app/e2e/browser/thinking-slider.spec.ts
 new file mode 100644
-index 0000000..0fadb6d
+index 0000000..6b9a3d2
 --- /dev/null
 +++ b/packages/app/e2e/browser/thinking-slider.spec.ts
-@@ -0,0 +1,79 @@
+@@ -0,0 +1,90 @@
 +import { expect, test } from "../support/fixtures";
 +import { openAgentRoute, seedMockAgentWorkspace } from "../support/helpers/mock-agent";
 +
@@ -35,7 +35,9 @@ index 0000000..0fadb6d
 +    await expect(trigger).toHaveAccessibleName("Select thinking option (Medium)");
 +    await trigger.click();
 +    await expect(dialog.getByRole("radio")).toHaveCount(3);
++    await expect(stop("Medium")).toBeFocused();
 +    await expect(stop("Medium")).toHaveAttribute("aria-selected", "true");
++    await expect(dialog.getByText("Medium", { exact: true })).toBeVisible();
 +    const thumb = await slider.getByTestId("agent-thinking-slider-thumb").boundingBox();
 +    const high = await stop("High").boundingBox();
 +    if (!thumb || !high) throw new Error("The slider thumb and High stop must be visible");
@@ -53,6 +55,8 @@ index 0000000..0fadb6d
 +    await expect.poll(() => writes).toEqual(["high"]);
 +
 +    await trigger.click();
++    await expect(stop("High")).toBeFocused();
++    await expect(stop("High")).toHaveAttribute("aria-selected", "true");
 +    await stop("Low").click();
 +    await expect(trigger).toHaveAccessibleName("Select thinking option (Low)");
 +    await expect.poll(() => writes).toEqual(["high", "low"]);
@@ -75,7 +79,14 @@ index 0000000..0fadb6d
 +    await expect.poll(() => writes).toEqual(["high", "low", "medium", "high"]);
 +
 +    await trigger.click();
-+    await expect(dialog).toBeVisible();
++    await expect(stop("High")).toBeFocused();
++    await page.keyboard.press("ArrowUp");
++    await expect(stop("Medium")).toHaveAttribute("aria-selected", "true");
++    await page.keyboard.press("Escape");
++    await expect(dialog).toBeHidden();
++    await trigger.click();
++    await expect(stop("High")).toBeFocused();
++    await expect(stop("High")).toHaveAttribute("aria-selected", "true");
 +    await page.keyboard.press("Escape");
 +    await expect(dialog).toBeHidden();
 +    expect(writes).toEqual(["high", "low", "medium", "high"]);
@@ -163,14 +174,15 @@ index 288bcee..aad25ed 100644
        childrenScrollEnabled={desktopChildrenScrollEnabled}
      >
 diff --git a/packages/app/src/components/ui/stepped-slider.tsx b/packages/app/src/components/ui/stepped-slider.tsx
-index f2db642..baa93f5 100644
+index f2db642..bc2925d 100644
 --- a/packages/app/src/components/ui/stepped-slider.tsx
 +++ b/packages/app/src/components/ui/stepped-slider.tsx
-@@ -19,11 +19,14 @@ export interface SteppedSliderOption<T extends string> {
+@@ -19,11 +19,15 @@ export interface SteppedSliderOption<T extends string> {
    value: T;
    label: string;
    testID?: string;
 +  dataSet?: React.ComponentProps<typeof View>["dataSet"];
++  tabIndex?: -1 | 0;
  }
  
  interface SteppedSliderProps<T extends string> {
@@ -181,7 +193,7 @@ index f2db642..baa93f5 100644
    onValueChange: (value: T) => void;
    /** Fires while scrubbing so a header label can preview the stop before release. */
    onPreviewChange?: (value: T | null) => void;
-@@ -45,6 +48,7 @@ function triggerSelectionHaptic() {
+@@ -45,6 +49,7 @@ function triggerSelectionHaptic() {
  export function SteppedSlider<T extends string>({
    options,
    value,
@@ -189,7 +201,7 @@ index f2db642..baa93f5 100644
    onValueChange,
    onPreviewChange,
    disabled = false,
-@@ -73,7 +77,7 @@ export function SteppedSlider<T extends string>({
+@@ -73,7 +78,7 @@ export function SteppedSlider<T extends string>({
  
    const selectedIndex = Math.max(
      0,
@@ -198,16 +210,17 @@ index f2db642..baa93f5 100644
    );
    const activeIndex = scrubIndex ?? selectedIndex;
    const fraction = resolveSliderFraction(activeIndex, options.length);
-@@ -268,6 +272,7 @@ function StopHitTarget<T extends string>({
+@@ -268,6 +273,8 @@ function StopHitTarget<T extends string>({
        accessibilityState={accessibilityState}
        aria-selected={selected}
        style={styles.hitTarget}
 +      dataSet={option.dataSet}
++      tabIndex={option.tabIndex}
        testID={option.testID}
      />
    );
 diff --git a/packages/app/src/composer/agent-controls/composer-control.tsx b/packages/app/src/composer/agent-controls/composer-control.tsx
-index 10781a2..32d00b3 100644
+index 10781a2..8ea8d06 100644
 --- a/packages/app/src/composer/agent-controls/composer-control.tsx
 +++ b/packages/app/src/composer/agent-controls/composer-control.tsx
 @@ -14,8 +14,10 @@ import { Text, View } from "react-native";
@@ -317,7 +330,7 @@ index 10781a2..32d00b3 100644
            header={isSheet ? sheetHeader : undefined}
          />
        ) : null}
-@@ -312,6 +348,69 @@ export function ComposerControlIcon({ item, size }: { item: ComposerControlItem;
+@@ -312,6 +348,71 @@ export function ComposerControlIcon({ item, size }: { item: ComposerControlItem;
    return <Icon size={size} color={color} />;
  }
  
@@ -344,8 +357,10 @@ index 10781a2..32d00b3 100644
 +        label: choice.label,
 +        testID: testID ? `${testID}-${choice.value}` : undefined,
 +        dataSet: usesCombobox ? { comboboxOptionIndex: index } : undefined,
++        // The popover focuses its first tab stop, which also sets the keyboard preview.
++        tabIndex: usesCombobox && choice.value !== item.value ? -1 : undefined,
 +      })),
-+    [item.choices, testID, usesCombobox],
++    [item.choices, item.value, testID, usesCombobox],
 +  );
 +  const handleSheetChange = useCallback(
 +    (value: string) => run(() => item.onChange(value)),
@@ -387,7 +402,7 @@ index 10781a2..32d00b3 100644
  /** Where a list opens on desktop; the sheet has its own presentation. */
  const DESKTOP_PLACEMENT = {
    toolbar: "top-start",
-@@ -418,6 +517,32 @@ export function ControlTooltipHint({
+@@ -418,6 +519,32 @@ export function ControlTooltipHint({
  }
  
  const styles = StyleSheet.create((theme) => ({

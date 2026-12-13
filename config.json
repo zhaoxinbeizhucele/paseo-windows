@@ -1,7 +1,7 @@
 {
   "upstream": "getpaseo/paseo",
   "repository": "zhaoxinbeizhucele/paseo-windows",
-  "revision": 8,
+  "revision": 9,
   "patches": [
     {
       "file": "patches/pi-profile-speed.patch",
