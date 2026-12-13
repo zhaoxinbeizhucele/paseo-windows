@@ -175,13 +175,13 @@ index 48a9148..3d0f237 100644
      applyControlsUnavailable: (requestKey) => {
        if (requestKey !== state.controlsRequestKey) {
 diff --git a/packages/server/src/server/agent/agent-manager.ts b/packages/server/src/server/agent/agent-manager.ts
-index f318cd9..2f53ccf 100644
+index f455f77..d543de7 100644
 --- a/packages/server/src/server/agent/agent-manager.ts
 +++ b/packages/server/src/server/agent/agent-manager.ts
 @@ -80,6 +80,7 @@ import {
  import { buildArchivedAgentRecord, type ArchivedStoredAgentRecord } from "./agent-archive.js";
  import type { JsonValue, ProviderOptions, UploadedImage } from "@getpaseo/protocol/agent-types";
- import { toStoredAgentRecord } from "./agent-projections.js";
+ import { sessionCanSteer, toStoredAgentRecord } from "./agent-projections.js";
 +import { piSpeedControls, piSpeedInitial, piSpeedKey } from "./providers/pi/service-tier.js";
  import { sanitizeAgentMetrics, withModelMetric } from "./agent-metrics.js";
  import {
