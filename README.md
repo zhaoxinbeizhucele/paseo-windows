@@ -8,6 +8,8 @@
 
 - Pi 的 Speed 由 daemon 通过原生选项提供，Agent 配置、草稿和会话共用同一入口。仅限 `ws-crs/` 下的 `gpt-6.3-astra`、`gpt-6.1-terra`（Normal / Fast）及 `gpt-6.2-sol`、`gpt-6.2-astra`（另有 Ultrafast）。沿用配置中的 `service_tier` 和旧会话的分模型选择；按配置新建或委派时携带该选项。会话中切换从下一次请求生效。
 
+- 原生回合统计：对提供完整请求用量的 Pi、OMP、Claude Code 和 OpenCode v2，Cache 显示读取量和命中率，写入量非零时单列，Total 统计未缓存输入、缓存读写及输出。Pi 实时回合缺少价格时通过本机 `reply-tools` 的 `stats.price` 逐请求估算，标注 `~$`。原生有效金额优先；缺价、计价超时或缓存写入无法计价时不展示不完整的估算。升级运行 Agent 的 daemon 后对新回合生效，不改写历史记录。
+
 Windows 盘符链接和侧栏翻页偏移已由上游修复，本仓只保留回归测试。
 
 ## 使用

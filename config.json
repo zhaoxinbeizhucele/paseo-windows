@@ -1,7 +1,7 @@
 {
   "upstream": "getpaseo/paseo",
   "repository": "zhaoxinbeizhucele/paseo-windows",
-  "revision": 10,
+  "revision": 11,
   "patches": [
     {
       "file": "patches/pi-profile-speed.patch",
@@ -10,6 +10,10 @@
     {
       "file": "patches/native-effort-slider.patch",
       "description": "Reuse the native thinking slider in the desktop composer and recognize Codex Max and Ultra as separate stops"
+    },
+    {
+      "file": "patches/native-turn-stats.patch",
+      "description": "Show cache reads, hit rate, writes and total tokens in native turn stats; estimate missing Pi costs per request with Reply Tools"
     }
   ]
 }
