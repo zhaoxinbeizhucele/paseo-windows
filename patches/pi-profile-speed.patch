@@ -175,7 +175,7 @@ index 48a9148..3d0f237 100644
      applyControlsUnavailable: (requestKey) => {
        if (requestKey !== state.controlsRequestKey) {
 diff --git a/packages/server/src/server/agent/agent-manager.ts b/packages/server/src/server/agent/agent-manager.ts
-index f455f77..d543de7 100644
+index 08146ed..0b4b226 100644
 --- a/packages/server/src/server/agent/agent-manager.ts
 +++ b/packages/server/src/server/agent/agent-manager.ts
 @@ -80,6 +80,7 @@ import {
@@ -186,7 +186,7 @@ index f455f77..d543de7 100644
  import { sanitizeAgentMetrics, withModelMetric } from "./agent-metrics.js";
  import {
    applyProviderOptionsPatch,
-@@ -1004,6 +1005,19 @@ function createAbortError(signal: AbortSignal | undefined, fallbackMessage: stri
+@@ -1014,6 +1015,19 @@ function createAbortError(signal: AbortSignal | undefined, fallbackMessage: stri
    return Object.assign(new Error(message), { name: "AbortError" });
  }
  
@@ -206,31 +206,7 @@ index f455f77..d543de7 100644
  /** The user labels and plugin metadata an agent carries; both default to empty. */
  function agentEntityData(source?: { labels?: Record<string, string>; metadata?: AgentMetadata }) {
    return { labels: source?.labels ?? {}, metadata: source?.metadata ?? {} };
-@@ -2484,6 +2498,7 @@ export class AgentManager {
-         background: options.background,
-         labels: options.labels ?? {},
-         metadata: options.metadata ?? {},
-+        model: storedConfig.model,
-         providerOptions: storedConfig.providerOptions,
-         approveProjectResources: options.approveProjectResources === true,
-         internal: storedConfig.internal === true,
-@@ -2610,6 +2625,7 @@ export class AgentManager {
-         title: record?.title ?? mergedConfig.title ?? null,
-         background: options?.background,
-         ...agentEntityData(record ?? options),
-+        model: storedConfig.model,
-         providerOptions: storedConfig.providerOptions,
-         approveProjectResources: options?.approveProjectResources === true,
-         internal: (record ?? options)?.internal,
-@@ -2703,6 +2719,7 @@ export class AgentManager {
-         purpose: "interactive",
-         workspaceId: input.workspaceId,
-         labels: input.labels ?? {},
-+        model: storedConfig.model,
-         providerOptions: storedConfig.providerOptions,
-         approveProjectResources: true,
-       },
-@@ -3177,6 +3194,7 @@ export class AgentManager {
+@@ -3226,6 +3240,7 @@ export class AgentManager {
        { env: source.launchEnv },
      );
  
@@ -238,17 +214,16 @@ index f455f77..d543de7 100644
      let targetSession: AgentSession | undefined;
      let intent: TimelineProviderSwitchIntent | null = null;
      let closedExisting = false;
-@@ -3199,7 +3217,8 @@ export class AgentManager {
+@@ -3248,7 +3263,7 @@ export class AgentManager {
            title: source.persistedTitle,
            background: source.background,
            labels: source.labels,
 -          metadata: source.metadata,
 +          metadata: targetMetadata,
-+          model: storedConfig.model,
-           providerOptions: storedConfig.providerOptions,
            approveProjectResources: true,
-           internal: source.internal,
-@@ -3276,7 +3295,7 @@ export class AgentManager {
+           internal: source.internal === true,
+         },
+@@ -3328,7 +3343,7 @@ export class AgentManager {
        const switchedAgent = await this.registerSession(targetSession, storedConfig, agentId, {
          launchedOptions,
          labels: source.labels,
@@ -257,15 +232,7 @@ index f455f77..d543de7 100644
          workspaceId: source.workspaceId,
          owner: source.owner,
          background: source.background,
-@@ -3429,6 +3448,7 @@ export class AgentManager {
-         background: existing.background,
-         labels: existing.labels,
-         metadata: existing.metadata,
-+        model: storedConfig.model,
-         providerOptions: storedConfig.providerOptions,
-         approveProjectResources: !existing.internal,
-         internal: existing.internal === true,
-@@ -4171,8 +4191,7 @@ export class AgentManager {
+@@ -4254,8 +4269,7 @@ export class AgentManager {
              agent.runtimeInfo = { ...agent.runtimeInfo, model: effectiveModelId };
            }
            this.refreshSessionPersistence(agent);
@@ -275,7 +242,7 @@ index f455f77..d543de7 100644
          },
          options,
        ),
-@@ -4274,14 +4293,45 @@ export class AgentManager {
+@@ -4357,14 +4371,45 @@ export class AgentManager {
            }
            this.storeOptionsPatch({ agent, patch: { ...patch, ...ended } });
            this.updateEffectiveOptions({ agent, sent, reported: ended });
@@ -323,7 +290,7 @@ index f455f77..d543de7 100644
    /** The config as the opened session left it: its own difference from the options it was given. */
    private withOpenedOptions(input: {
      config: AgentSessionConfig;
-@@ -4400,6 +4450,7 @@ export class AgentManager {
+@@ -4483,6 +4528,7 @@ export class AgentManager {
        const liveAgent = this.agents.get(agentId);
        if (liveAgent) {
          liveAgent.metadata = applyRecordPatch<JsonValue>(liveAgent.metadata, patch);
@@ -331,7 +298,7 @@ index f455f77..d543de7 100644
          this.touchUpdatedAt(liveAgent);
          await this.persistSnapshot(liveAgent);
          this.emitState(liveAgent, { persist: false });
-@@ -6930,6 +6981,7 @@ export class AgentManager {
+@@ -7055,6 +7101,7 @@ export class AgentManager {
        this.previousStatuses.set(resolvedAgentId, managed.lifecycle);
        await this.applyInitialRegisterTimeline(managed, session, timelineInit);
        await this.refreshRuntimeInfo(managed, { emit: false });
@@ -339,54 +306,28 @@ index f455f77..d543de7 100644
        this.assertAgentRegistrationActive(managed);
        await this.persistSnapshot(
          managed,
-@@ -9067,6 +9119,7 @@ export class AgentManager {
-       background?: boolean;
-       labels?: Record<string, string>;
-       metadata?: AgentMetadata;
-+      model?: string;
-       providerOptions?: ProviderOptions;
-       approveProjectResources?: boolean;
-       internal?: boolean;
-@@ -9125,6 +9178,9 @@ export class AgentManager {
+@@ -9270,6 +9317,16 @@ export class AgentManager {
        env: {
          ...env,
          ...agentIdentityEnv({ agentId, cwd, opening }),
-+        ...(client.provider === "pi" && toolSupport.isInteractive
-+          ? this.piSpeedEnv({ agentId, cwd, opening, options: effectiveOptions })
++        ...(client.provider === "pi" && toolSupport.isInteractive && !opening?.internal && this.registry
++          ? {
++              PI_PASEO_SPEED_RECORD: this.registry.buildRecordPath({ id: agentId, cwd }),
++              PI_PASEO_SPEED_INITIAL: piSpeedInitial({
++                model: storedConfig.model,
++                metadata: opening?.metadata,
++                options: effectiveOptions,
++              }),
++            }
 +          : {}),
        },
      };
-     await this.attachLaunchPaseoTools({ context, agentId, paseoToolPolicy, toolSupport });
-@@ -9132,6 +9188,24 @@ export class AgentManager {
-     return context;
-   }
- 
-+  private piSpeedEnv(input: {
-+    agentId: string;
-+    cwd: string;
-+    opening?: { model?: string; metadata?: AgentMetadata; internal?: boolean };
-+    options: ProviderOptions;
-+  }): Record<string, string> {
-+    const { agentId, cwd, opening, options } = input;
-+    if (!this.registry || opening?.internal) return {};
-+    return {
-+      PI_PASEO_SPEED_RECORD: this.registry.buildRecordPath({ id: agentId, cwd }),
-+      PI_PASEO_SPEED_INITIAL: piSpeedInitial({
-+        model: opening?.model,
-+        metadata: opening?.metadata,
-+        options,
-+      }),
-+    };
-+  }
-+
-   private async attachProjectResourceApproval(
-     context: AgentLaunchContext,
-     cwd: string,
+     await this.attachLaunchPaseoTools({
 diff --git a/packages/server/src/server/agent/agent-projections.test.ts b/packages/server/src/server/agent/agent-projections.test.ts
-index 0b708ea..130c788 100644
+index 07b8277..8d6952d 100644
 --- a/packages/server/src/server/agent/agent-projections.test.ts
 +++ b/packages/server/src/server/agent/agent-projections.test.ts
-@@ -418,6 +418,22 @@ describe("toAgentPayload", () => {
+@@ -447,6 +447,22 @@ describe("toAgentPayload", () => {
      });
    });
  
@@ -410,10 +351,10 @@ index 0b708ea..130c788 100644
      const controls: AgentOptionControl[] = [
        {
 diff --git a/packages/server/src/server/agent/agent-projections.ts b/packages/server/src/server/agent/agent-projections.ts
-index 74427fd..59e315d 100644
+index b8caec4..30ad888 100644
 --- a/packages/server/src/server/agent/agent-projections.ts
 +++ b/packages/server/src/server/agent/agent-projections.ts
-@@ -21,6 +21,7 @@ import type {
+@@ -22,6 +22,7 @@ import type {
  } from "./agent-sdk-types.js";
  import type { ProviderOptions } from "@getpaseo/protocol/agent-types";
  import type { ManagedAgent } from "./agent-manager.js";
@@ -421,7 +362,7 @@ index 74427fd..59e315d 100644
  import { featuresFromControls } from "@getpaseo/protocol/option-controls";
  import type { JsonValue } from "../json-utils.js";
  import {
-@@ -262,10 +263,20 @@ function buildStoredOptionControls(
+@@ -271,10 +272,20 @@ function buildStoredOptionControls(
    record: StoredAgentRecord,
    effectiveOptionsFor: EffectiveOptionsResolver,
  ): Pick<AgentSnapshotPayload, "features" | "options" | "controls"> {
@@ -446,10 +387,10 @@ index 74427fd..59e315d 100644
      // COMPAT(featureValues): added in v0.15.0, remove after 2027-05-01.
      features: featuresFromControls({ controls, options }),
 diff --git a/packages/server/src/server/agent/agent-storage.ts b/packages/server/src/server/agent/agent-storage.ts
-index a73f745..69937c3 100644
+index 3976b8e..6f363a5 100644
 --- a/packages/server/src/server/agent/agent-storage.ts
 +++ b/packages/server/src/server/agent/agent-storage.ts
-@@ -628,7 +628,7 @@ export class AgentStorage {
+@@ -706,7 +706,7 @@ export class AgentStorage {
      }
    }
  
@@ -459,10 +400,10 @@ index a73f745..69937c3 100644
      return path.join(this.baseDir, projectDir, `${record.id}.json`);
    }
 diff --git a/packages/server/src/server/agent/provider-registry.ts b/packages/server/src/server/agent/provider-registry.ts
-index 51d557f..202825e 100644
+index 94fc139..a228f81 100644
 --- a/packages/server/src/server/agent/provider-registry.ts
 +++ b/packages/server/src/server/agent/provider-registry.ts
-@@ -602,7 +602,7 @@ function wrapClientProvider(
+@@ -603,7 +603,7 @@ function wrapClientProvider(
        ? async (config) =>
            await listControls({
              ...config,
@@ -472,10 +413,10 @@ index 51d557f..202825e 100644
            })
        : undefined,
 diff --git a/packages/server/src/server/agent/providers/pi/agent.test.ts b/packages/server/src/server/agent/providers/pi/agent.test.ts
-index 8d07110..9306c8e 100644
+index 0776e85..34d7d42 100644
 --- a/packages/server/src/server/agent/providers/pi/agent.test.ts
 +++ b/packages/server/src/server/agent/providers/pi/agent.test.ts
-@@ -3889,14 +3889,54 @@ describe("PiRpcAgentClient", () => {
+@@ -3895,14 +3895,54 @@ describe("PiRpcAgentClient", () => {
      },
    );
  
@@ -535,7 +476,7 @@ index 8d07110..9306c8e 100644
    });
  
 diff --git a/packages/server/src/server/agent/providers/pi/agent.ts b/packages/server/src/server/agent/providers/pi/agent.ts
-index 9192c9b..a8b6f35 100644
+index 335a39e..1d7cb9d 100644
 --- a/packages/server/src/server/agent/providers/pi/agent.ts
 +++ b/packages/server/src/server/agent/providers/pi/agent.ts
 @@ -10,6 +10,9 @@ import { basename, join, resolve as resolvePath } from "node:path";
@@ -548,7 +489,7 @@ index 9192c9b..a8b6f35 100644
  
  import {
    type AgentCapabilityFlags,
-@@ -144,6 +147,7 @@ const DEFAULT_PI_RPC_TIMEOUT_MS = 60_000;
+@@ -152,6 +155,7 @@ const VOLATILE_PI_SESSION_ENV_KEYS = new Set([
  
  export const PiProviderOptionsSchema = z
    .object({
@@ -556,7 +497,7 @@ index 9192c9b..a8b6f35 100644
      sessionDir: z.string().min(1).optional(),
      rpcTimeoutMs: z.number().int().positive().default(DEFAULT_PI_RPC_TIMEOUT_MS),
      extensionTimeoutMs: z.number().int().positive().default(DEFAULT_PI_EXTENSION_RESULT_TIMEOUT_MS),
-@@ -282,6 +286,7 @@ interface PiRpcAgentSessionOptions {
+@@ -290,6 +294,7 @@ interface PiRpcAgentSessionOptions {
    runtimeSession: PiRuntimeSession;
    config: AgentSessionConfig;
    initialState: PiSessionState;
@@ -564,7 +505,7 @@ index 9192c9b..a8b6f35 100644
    capabilities: AgentCapabilityFlags;
    currentModeId?: string | null;
    persistedSessionFile?: string;
-@@ -1256,6 +1261,7 @@ export class PiRpcAgentSession implements AgentSession {
+@@ -1322,6 +1327,7 @@ export class PiRpcAgentSession implements AgentSession {
      this.runtimeSession = options.runtimeSession;
      this.config = options.config;
      this.state = options.initialState;
@@ -572,7 +513,7 @@ index 9192c9b..a8b6f35 100644
      this.config.thinkingOptionId = this.state.thinkingLevel;
      this.capabilities = options.capabilities;
      this.provider = PI_PROVIDER;
-@@ -1298,6 +1304,7 @@ export class PiRpcAgentSession implements AgentSession {
+@@ -1364,6 +1370,7 @@ export class PiRpcAgentSession implements AgentSession {
  
    private readonly runtimeSession: PiRuntimeSession;
    private readonly config: AgentSessionConfig;
@@ -580,7 +521,7 @@ index 9192c9b..a8b6f35 100644
    private readonly persistedSessionFile?: string;
    private readonly cleanup?: () => void;
    private readonly closeAfterHistory: boolean;
-@@ -1307,6 +1314,28 @@ export class PiRpcAgentSession implements AgentSession {
+@@ -1373,6 +1380,28 @@ export class PiRpcAgentSession implements AgentSession {
      return this.state.sessionId;
    }
  
@@ -609,23 +550,23 @@ index 9192c9b..a8b6f35 100644
    async run(prompt: AgentPromptInput, options?: AgentRunOptions): Promise<AgentRunResult> {
      return runProviderTurn({
        prompt,
-@@ -2850,6 +2879,7 @@ export class PiRpcAgentClient implements AgentClient {
-         runtimeSession,
+@@ -2918,6 +2947,7 @@ export class PiRpcAgentClient implements AgentClient {
+         runtimeSession: started.runtimeSession,
          config,
-         initialState: await runtimeSession.getState(),
+         initialState: started.initialState,
 +        launchContext,
-         capabilities: capabilitiesForSession(mcp !== null),
-         cleanup: combineCleanup([mcpConfigFile?.cleanup, paseoExtension?.cleanup]),
+         capabilities: capabilitiesForSession(started.supportsMcpServers),
+         cleanup: started.cleanup,
          extensionTimeoutMs: providerOptions.extensionTimeoutMs,
-@@ -2931,6 +2961,7 @@ export class PiRpcAgentClient implements AgentClient {
+@@ -2995,6 +3025,7 @@ export class PiRpcAgentClient implements AgentClient {
            model: modelToId(initialState.model) ?? resumeConfig.config.model,
          },
          initialState,
 +        launchContext,
-         capabilities: capabilitiesForSession(mcp !== null),
+         capabilities: capabilitiesForSession(started.supportsMcpServers),
          persistedSessionFile: sessionCopy ? sessionFile : undefined,
-         cleanup: cleanupTempFiles,
-@@ -3024,7 +3055,10 @@ export class PiRpcAgentClient implements AgentClient {
+         cleanup: combineCleanup([started.cleanup, sessionCopy?.cleanup]),
+@@ -3090,7 +3121,10 @@ export class PiRpcAgentClient implements AgentClient {
    }
  
    async listControls(config: AgentSessionConfig): Promise<AgentDraftControls> {
