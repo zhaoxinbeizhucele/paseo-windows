@@ -38,6 +38,8 @@ GitHub Actions 失败会保留运行记录和诊断文件。定时工作流每 3
 
 `npm test` 检查版本顺序及输入边界，无需安装依赖。`node scripts/plan.mjs` 解析官方最新稳定版；`.upstream` 中须检出 plan.json 指定的提交，然后运行 `node scripts/prepare.mjs .upstream`。
 
+**本地验证 / CI 顺序**：运行上游文件链接回归前，先在 `.upstream` 安装依赖并执行 `npm run build:protocol`，再到 `.upstream/packages/app` 运行 [Windows 工作流](.github/workflows/windows.yml) 中的 Vitest 命令。`@getpaseo/protocol/link-classification` 导出指向生成的 `dist` 文件；报模块不存在时先查构建顺序。此步骤不影响本仓库的 `npm test`。
+
 安装包的 `SHA256SUMS.txt` 可用于校验；`provenance.json` 记录上游提交、补丁哈希和 Actions 运行。`upstream-source.zip` 解压后应用 `applied-changes.patch` 即为修改后的构建源码；上游许可保留在源码归档内。
 
 官方合并并发布修复后，可以撤掉相应补丁；恢复官方更新源需安装官方包，不会在后台自动切换。
