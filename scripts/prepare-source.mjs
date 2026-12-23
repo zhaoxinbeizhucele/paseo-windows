@@ -1,5 +1,5 @@
-import { readFileSync, writeFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { constants, copyFileSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { relative, resolve, sep } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { config, root } from './common.mjs';
@@ -17,6 +17,28 @@ export function prepareSource(source, plan) {
   if (git(['status', '--porcelain', '--untracked-files=no']).stdout.trim()) {
     throw new Error('Refusing to prepare a source checkout with existing tracked changes');
   }
+  // Keep standalone TS modules out of the diff against upstream. Never overwrite an
+  // upstream file, and include every new file in the downloadable git diff.
+  function installOverlay(directory, state) {
+    const base = resolve(root, directory);
+    const files = {};
+    for (const entry of readdirSync(base, { recursive: true, withFileTypes: true })) {
+      if (!entry.isFile()) continue;
+      const from = resolve(entry.parentPath, entry.name);
+      const path = relative(base, from).split(sep).join('/');
+      const to = resolve(source, path);
+      if (state === 'applied') {
+        copyFileSync(from, to, constants.COPYFILE_EXCL);
+      } else if (!readFileSync(from).equals(readFileSync(to))) {
+        throw new Error(`Upstream module differs: ${path}`);
+      }
+      files[path] = createHash('sha256').update(readFileSync(to)).digest('hex');
+    }
+    if (!Object.keys(files).length) throw new Error(`Empty overlay: ${directory}`);
+    if (state === 'applied') git(['add', '--intent-to-add', '--', ...Object.keys(files)]);
+    return files;
+  }
+
   const patches = config.patches.map(patch => {
     const patchPath = resolve(root, patch.file);
     const sha256 = createHash('sha256').update(readFileSync(patchPath)).digest('hex');
@@ -25,11 +47,12 @@ export function prepareSource(source, plan) {
       state = 'already-in-upstream';
     } else {
       git(['apply', '--check', patchPath]);
-      git(['apply', patchPath]);
+      git(['apply', '--index', patchPath]);
       state = 'applied';
     }
+    const files = patch.overlay ? installOverlay(patch.overlay, state) : undefined;
     console.log(`${patch.file}: ${state}`);
-    return { ...patch, sha256, state };
+    return { ...patch, sha256, state, files };
   });
   // Keep all shipped workspaces on the personal release version.
   const rootPackagePath = resolve(source, 'package.json');

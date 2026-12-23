@@ -34,11 +34,18 @@ Pi 档位需要更新运行 Pi 的主机 daemon，不能只换客户端。更新
 
 GitHub Actions 失败会保留运行记录和诊断文件。定时工作流每 30 天记录一次上游检查状态，防止公开仓库因 60 天无活动被 GitHub 自动停用调度。应用内更新提醒从首次安装本仓库版本后生效。
 
+## 维护补丁
+
+把规则、状态处理和测试放在独立文件里，官方文件只保留必要的调用。优先用官方接口，避免依赖构造参数顺序、无关的 import 或私有字段排列。不要为绕过冲突放宽 `git apply` 校验。
+
+- Pi 档位的接入点在 `patches/pi-profile-speed.patch`；实现与测试在 [patches/pi-speed/](patches/pi-speed/)，按上游目录组织。改模型和档位时只改 [service-tier.ts](patches/pi-speed/packages/server/src/server/agent/providers/pi/service-tier.ts) 与对应测试，另核对主机的 `ws-crs-transport`。
+- `config.json` 中的 `overlay` 只新增文件，不覆盖上游同名文件；每个文件的哈希和内容分别进入构建出处和发布差异。维护接入点时，在前一可用版和目标版上验证同一份补丁，并核对每处定位上下文能唯一匹配。
+
 ## 本地检查与追溯
 
 `npm test` 检查版本顺序及输入边界，无需安装依赖。`node scripts/plan.mjs` 解析官方最新稳定版；`.upstream` 中须检出 plan.json 指定的提交，然后运行 `node scripts/prepare.mjs .upstream`。
 
-**本地验证 / CI 顺序**：运行上游文件链接回归前，先在 `.upstream` 安装依赖并执行 `npm run build:protocol`，再到 `.upstream/packages/app` 运行 [Windows 工作流](.github/workflows/windows.yml) 中的 Vitest 命令。`@getpaseo/protocol/link-classification` 导出指向生成的 `dist` 文件；报模块不存在时先查构建顺序。此步骤不影响本仓库的 `npm test`。
+**本地验证 / CI 顺序**：运行上游文件链接回归前，先在 `.upstream` 安装依赖并执行 `npm run build:protocol`，再到 `.upstream/packages/app` 运行 [Windows 工作流](.github/workflows/windows.yml) 中的 Vitest 命令。`@getpaseo/protocol/link-classification` 导出指向生成的 `dist` 文件；报模块不存在时先查构建顺序。浏览器回归还需先构建 Server 和 CLI（测试结束时使用 CLI 关闭隔离 daemon）。此步骤不影响本仓库的 `npm test`。
 
 安装包的 `SHA256SUMS.txt` 可用于校验；`provenance.json` 记录上游提交、补丁哈希和 Actions 运行。`upstream-source.zip` 解压后应用 `applied-changes.patch` 即为修改后的构建源码；上游许可保留在源码归档内。
 

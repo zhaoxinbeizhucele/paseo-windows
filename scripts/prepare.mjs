@@ -7,14 +7,12 @@ const source = resolve(process.argv[2] ?? '.upstream');
 const plan = JSON.parse(readFileSync(resolve(root, 'plan.json'), 'utf8'));
 const { patches, git } = prepareSource(source, plan);
 
-// Expo evaluates native version codes even for a desktop-only web export.
-// Personal desktop patch numbers can exceed native's 999-component limit.
-const appConfigPath = resolve(source, 'packages/app/app.config.js');
-const appConfig = readFileSync(appConfigPath, 'utf8');
-const nativeVersionLine = 'const nativeReleaseVersion = getNativeReleaseVersion(pkg.version);';
-if (appConfig.split(nativeVersionLine).length !== 2) throw new Error('Native version configuration changed; review required');
-writeFileSync(appConfigPath, appConfig.replace(nativeVersionLine,
-  `// Personal Windows build: native-only version codes retain the upstream version.\nconst nativeReleaseVersion = getNativeReleaseVersion(${JSON.stringify(plan.upstreamTag.slice(1))});`));
+// Expo passes static config to app.config.js. Native version codes can't represent
+// all personal patch numbers; keep the desktop package version independent.
+const expoConfig = 'packages/app/app.config.json';
+const nativeVersion = { expo: { version: plan.upstreamTag.slice(1) } };
+writeFileSync(resolve(source, expoConfig), `${JSON.stringify(nativeVersion, null, 2)}\n`, { flag: 'wx' });
+git(['add', '--intent-to-add', '--', expoConfig]);
 
 const builderPath = resolve(source, 'packages/desktop/electron-builder.yml');
 let builder = readFileSync(builderPath, 'utf8');

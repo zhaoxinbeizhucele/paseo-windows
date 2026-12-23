@@ -1,10 +1,11 @@
 {
   "upstream": "getpaseo/paseo",
   "repository": "zhaoxinbeizhucele/paseo-windows",
-  "revision": 12,
+  "revision": 13,
   "patches": [
     {
       "file": "patches/pi-profile-speed.patch",
+      "overlay": "patches/pi-speed",
       "description": "Serve native WS-CRS Speed controls for Pi profiles, drafts and sessions; keep per-model transport metadata"
     },
     {

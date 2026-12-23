@@ -68,9 +68,9 @@ jobs:
       - name: Build protocol exports for file-link tests
         working-directory: .upstream
         run: npm run build:protocol
-      - name: File-link regression tests
+      - name: File-link and Pi profile regression tests
         working-directory: .upstream/packages/app
-        run: npx vitest run --project unit src/assistant-file-links/parse.test.ts src/assistant-file-links/path-open.test.ts src/file-explorer/preview-target.test.ts src/workspace/file-open/index.test.ts
+        run: npx vitest run --project unit src/assistant-file-links/parse.test.ts src/assistant-file-links/path-open.test.ts src/file-explorer/preview-target.test.ts src/workspace/file-open/index.test.ts src/agent-profiles/internal/pi-speed.test.ts
       - name: Build and smoke-test Windows x64 installer
         working-directory: .upstream
         run: npm run build:desktop -- --publish never --win nsis --x64
@@ -79,6 +79,9 @@ jobs:
           PASEO_DESKTOP_SMOKE_ARTIFACT_DIR: ${{ runner.temp }}/desktop-smoke
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
           NODE_OPTIONS: --max-old-space-size=6144
+      - name: Verify Pi speed controls and persisted transport settings
+        working-directory: .upstream/packages/server
+        run: npx vitest run src/server/agent/providers/pi/service-tier.test.ts src/server/agent/providers/pi/speed.e2e.test.ts --maxWorkers=1
       - name: Typecheck app
         working-directory: .upstream
         run: npm run typecheck --workspace=@getpaseo/app
