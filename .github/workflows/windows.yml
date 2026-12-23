@@ -95,7 +95,7 @@ jobs:
           NODE_OPTIONS: --max-old-space-size=6144
         run: |
           Copy-Item ../tests/sidebar-composer-paging.spec.ts packages/app/e2e/browser/
-          npm run test:e2e --workspace=@getpaseo/app -- sidebar-composer-paging.spec.ts thinking-slider.spec.ts pi-profile-speed.spec.ts --workers=1
+          npm run test:e2e --workspace=@getpaseo/app -- sidebar-composer-paging.spec.ts pi-profile-speed.spec.ts --workers=1
       - name: Verify and collect release assets
         run: node scripts/collect.mjs .upstream
       - uses: actions/upload-artifact@v4

@@ -44,7 +44,6 @@ writeFileSync(resolve(root, 'release/RELEASE-NOTES.md'), [
   '',
   `上游：[${plan.upstreamTag}](${plan.upstreamRelease})，源码提交 \`${plan.upstreamSha}\`。`,
   '',
-  '桌面思考深度改用原生分段滑杆；Codex 的 Max、Ultra 分档显示。',
   'Pi 的 WS-CRS Speed 由主机原生提供。主机升级后停用独立的 paseo-pi-speed 插件，保留 ws-crs-transport 扩展。',
   '更新源为本仓库，保留 Paseo 的更新提示和手动安装行为。Windows 安装包为 x64。',
   '',

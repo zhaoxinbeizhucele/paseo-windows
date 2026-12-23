@@ -4,8 +4,6 @@
 
 当前补丁：
 
-- 桌面输入框的思考深度入口复用手机原生分段滑杆：拖动预览，松手切换；无序选项保留列表。Codex 的 Max 与 Ultra 分为两档。
-
 - Pi 的 Speed 由 daemon 通过原生选项提供，Agent 配置、草稿和会话共用同一入口。仅限 `ws-crs/` 下的 `gpt-6.3-astra`、`gpt-6.1-terra`（Normal / Fast）及 `gpt-6.2-sol`、`gpt-6.2-astra`（另有 Ultrafast）。沿用配置中的 `service_tier` 和旧会话的分模型选择；按配置新建或委派时携带该选项。会话中切换从下一次请求生效。
 
 Windows 盘符链接和侧栏翻页偏移已由上游修复，本仓只保留回归测试。
